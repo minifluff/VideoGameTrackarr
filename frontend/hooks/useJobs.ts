@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { acknowledgeJobStatus, listJobs, runJob, updateJobSchedule } from "../api/jobs";
+import { acknowledgeJobStatus, getJobStatus, listJobs, runJob, updateJobSchedule } from "../api/jobs";
 
 export const jobsQueryKey = ["jobs"] as const;
 
@@ -16,12 +16,26 @@ export function useJobsList() {
   });
 }
 
+// A single job's status. The jobs list endpoint only returns listed jobs, so
+// the integration import jobs (listed=False) never appear in it — the status
+// endpoint answers for any registered job id, listed or not, which is what
+// the Integrations-page job cards read through.
+export function useJobStatus(jobId: string) {
+  return useQuery({
+    queryKey: ["job-status", jobId],
+    queryFn: () => getJobStatus(jobId),
+    staleTime: 0,
+    refetchInterval: (query) => (query.state.data?.run.status === "running" ? 3000 : false),
+  });
+}
+
 export function useRunJob() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: runJob,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: jobsQueryKey });
+      queryClient.invalidateQueries({ queryKey: ["job-status"] });
     },
   });
 }
@@ -59,6 +73,7 @@ export function useAcknowledgeJobStatus() {
     mutationFn: acknowledgeJobStatus,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: jobsQueryKey });
+      queryClient.invalidateQueries({ queryKey: ["job-status"] });
     },
   });
 }
@@ -79,6 +94,7 @@ export function useUpdateJobSchedule() {
     }) => updateJobSchedule(jobId, { enabled, cronExpression, timezone }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: jobsQueryKey });
+      queryClient.invalidateQueries({ queryKey: ["job-status"] });
     },
   });
 }

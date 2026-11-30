@@ -76,10 +76,13 @@ vi.mock("../../hooks/usePlaynite", () => ({
 }));
 
 // The Steam/GOG/Epic sections render their import job's JobCard, which reads
-// the jobs list and runs jobs through these hooks (same mocks as JobsSection).
+// its job through the single-job status endpoint (the jobs list never
+// contains these jobs — they are listed=False) and runs jobs through these
+// hooks (same mocks as JobsSection).
 let jobsList: JobSummary[] = [];
 vi.mock("../../hooks/useJobs", () => ({
-  useJobsList: () => ({ data: jobsList }),
+  useJobsList: () => ({ data: [] }),
+  useJobStatus: (jobId: string) => ({ data: jobsList.find((job) => job.id === jobId) }),
   useRunJob: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useAcknowledgeJobStatus: () => ({ mutateAsync: vi.fn() }),
   useUpdateJobSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
