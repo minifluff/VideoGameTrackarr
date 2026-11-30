@@ -716,7 +716,6 @@
       "syncPlatformSaveError": "Couldn't save the sync platform."
     },
     "localPlayerCounts": {
-      "description": "De dónde sale el número de jugadores en local del filtro Jugadores: primero el que indicas en la página del juego, luego el de IGDB y luego el completado abajo desde PCGamingWiki (juegos de PC) o la tienda de Steam (juegos asociados a Steam). Una resincronización nunca cambia los que indicas; uno completado desaparece cuando IGDB tiene su propio número.",
       "lookUpAgainHeading": "Volver a buscarlos todos",
       "lookUpAgainHelp": "Ejecuta la tarea también para los juegos ya completados, por si PCGamingWiki o la tienda de Steam han cambiado. Un juego que esta vez no se encuentra en ningún sitio pierde su número anterior.",
       "lookUpAgain": "Volver a buscarlos todos",

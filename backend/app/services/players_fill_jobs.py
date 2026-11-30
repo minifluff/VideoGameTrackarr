@@ -153,8 +153,9 @@ def wiki_name_candidates(name: str, alternative_names: list[str]) -> list[str]:
     return candidates[:_MAX_WIKI_CANDIDATES]
 
 
-# Listed like every other fork job: the fork's Local Player Counts settings page reads
-# the jobs list (upstream's page used a single-job status hook), so hiding it here would
-# leave that page with no status card and no Look-them-up-again button. No lab gating in
-# the fork: both features are always on.
-DEFINITION_PLAYERS_FILL = JobDefinition(id=JOB_PLAYERS_FILL, run=run)
+# Unlisted: the Fill in player counts job lives on the Game Details Settings page,
+# which reads it through the single-job status endpoint (like the integration import
+# jobs) — so hiding it from the jobs list leaves that page with its status card and
+# Look-them-up-again button intact. No lab gating in the fork: both features are
+# always on.
+DEFINITION_PLAYERS_FILL = JobDefinition(id=JOB_PLAYERS_FILL, run=run, listed=False)

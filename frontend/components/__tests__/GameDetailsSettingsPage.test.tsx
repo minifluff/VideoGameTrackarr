@@ -14,7 +14,8 @@ vi.mock("react-toastify", () => ({
 let jobsList: JobSummary[] = [];
 vi.mock("../../hooks/useJobs", () => ({
   jobsQueryKey: ["jobs"],
-  useJobsList: () => ({ data: jobsList }),
+  useJobsList: () => ({ data: [] }),
+  useJobStatus: (jobId: string) => ({ data: jobsList.find((job) => job.id === jobId) }),
 }));
 const lookUpAgain = vi.fn(() => Promise.resolve());
 vi.mock("../../api/localPlayerCounts", () => ({
@@ -134,12 +135,9 @@ describe("GameDetailsSettingsPage", () => {
     expect(screen.getByRole("switch", { name: "Hide Guides & Cheats" })).not.toBeChecked();
   });
 
-  it("explains where the count comes from and holds the Fill in player counts job", () => {
+  it("holds the Fill in player counts job", () => {
     renderPage();
 
-    expect(
-      screen.getByText(/Where the Players filter's local player count comes from/)
-    ).toBeInTheDocument();
     expect(screen.getByText("Job card: players_fill")).toBeInTheDocument();
   });
 

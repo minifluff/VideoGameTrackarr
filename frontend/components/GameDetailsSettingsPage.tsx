@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 import { updateAppearance, type AppearanceSettings } from "../api/appearance";
 import { lookUpPlayerCountsAgain } from "../api/localPlayerCounts";
-import { jobsQueryKey, useJobsList } from "../hooks/useJobs";
+import { jobsQueryKey, useJobStatus } from "../hooks/useJobs";
 import { useAppearance } from "../theme/AppearanceProvider";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import { JobCard } from "./JobsSection";
@@ -154,11 +154,13 @@ const GameDetailsSettingsPage = () => {
     }
   };
 
-  const { data: jobs } = useJobsList();
-  const job = jobs?.find((candidate) => candidate.id === PLAYERS_FILL_JOB_ID);
+  const { data: job } = useJobStatus(PLAYERS_FILL_JOB_ID);
   const lookUpAgain = useMutation({
     mutationFn: lookUpPlayerCountsAgain,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: jobsQueryKey }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: jobsQueryKey });
+      queryClient.invalidateQueries({ queryKey: ["job-status"] });
+    },
     onError: (error) => {
       console.error("Error starting the player count lookup:", error);
       toast.error(t("settings.localPlayerCounts.lookUpAgainError"), TOAST_OPTIONS);
@@ -200,9 +202,6 @@ const GameDetailsSettingsPage = () => {
       <Box sx={{ mb: 2 }}>
         <Typography variant="h5" component="h2" gutterBottom>
           {t("nav.localPlayerCounts")}
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {t("settings.localPlayerCounts.description")}
         </Typography>
       </Box>
       <Card sx={{ maxWidth: 640 }}>

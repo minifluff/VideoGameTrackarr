@@ -1,6 +1,7 @@
-"""The Steam/GOG/Epic import jobs are run from their own integration pages, not the
-Settings -> Jobs page — so they must stay out of the jobs list while remaining
-triggerable, schedulable, and status-readable by id."""
+"""The Steam/GOG/Epic import jobs are run from their own integration pages, and the
+Fill in player counts job from the Game Details Settings page — not the Settings ->
+Jobs page. So they must stay out of the jobs list while remaining triggerable,
+schedulable, and status-readable by id."""
 
 import time
 from dataclasses import replace
@@ -9,7 +10,7 @@ import pytest
 
 from app.services import job_registry
 
-INTEGRATION_JOB_IDS = ("steam_import", "gog_import", "epic_import")
+INTEGRATION_JOB_IDS = ("steam_import", "gog_import", "epic_import", "players_fill")
 
 
 def _wait_for_completion(client, job_id: str, timeout: float = 5.0) -> dict:
@@ -29,7 +30,7 @@ def test_integration_job_definition_is_unlisted(job_id):
     assert definition.listed is False
 
 
-def test_list_jobs_excludes_integration_import_jobs(auth_client):
+def test_list_jobs_excludes_unlisted_jobs(auth_client):
     response = auth_client.get("/api/jobs")
 
     assert response.status_code == 200
