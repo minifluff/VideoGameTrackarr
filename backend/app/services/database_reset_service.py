@@ -18,6 +18,7 @@ from app.models.catalog import (
     ReleaseDate,
     Screenshot,
 )
+from app.models.epic import EpicLibraryEntry
 from app.models.library import (
     GameGuide,
     GameProgress,
@@ -84,6 +85,7 @@ def reset_database(db: Session) -> dict[str, int]:
     db.execute(delete(PlayniteLibraryEntry))
     db.execute(delete(SteamLibraryEntry))
     db.execute(delete(SteamWishlistEntry))
+    db.execute(delete(EpicLibraryEntry))
 
     db.commit()
     rom_service.delete_files(rom_filenames)

@@ -8,6 +8,7 @@ import SyncPage from "../SyncPage";
 // here is the tab switching and the ?tab= deep link.
 vi.mock("../SteamSyncPage", () => ({ default: () => <div>Steam panel</div> }));
 vi.mock("../GogSyncPage", () => ({ default: () => <div>GOG panel</div> }));
+vi.mock("../EpicSyncPage", () => ({ default: () => <div>Epic panel</div> }));
 
 const LocationProbe = () => {
   const location = useLocation();
@@ -52,5 +53,24 @@ describe("SyncPage", () => {
     expect(screen.getByText("GOG panel")).toBeInTheDocument();
     expect(screen.queryByText("Steam panel")).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "GOG" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("switches to the Epic tab on click and writes ?tab=epic to the URL", async () => {
+    const user = userEvent.setup();
+    renderSync("/settings/sync");
+
+    await user.click(screen.getByRole("tab", { name: "Epic" }));
+
+    expect(screen.getByText("Epic panel")).toBeInTheDocument();
+    expect(screen.queryByText("Steam panel")).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/settings/sync?tab=epic");
+  });
+
+  it("opens on the Epic tab for ?tab=epic", () => {
+    renderSync("/settings/sync?tab=epic");
+
+    expect(screen.getByText("Epic panel")).toBeInTheDocument();
+    expect(screen.queryByText("GOG panel")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Epic" })).toHaveAttribute("aria-selected", "true");
   });
 });

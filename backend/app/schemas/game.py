@@ -1,6 +1,8 @@
 from datetime import datetime
 from typing import Any
 
+from pydantic import Field
+
 from app.core.search_keys import alternative_names_from_igdb
 from app.models.catalog import CompanyRole, Game, GameCategory, IgdbReleaseRegion
 from app.models.library import GameProgress, PlayStatus, Tag
@@ -125,6 +127,16 @@ class GameDetailResponse(GameSummaryResponse):
     # When the game was added to the library — the Date Added on the game page.
     created_at: datetime
     time_to_beat: dict[str, int | None] | None
+    # How it's played, from IGDB (null = IGDB doesn't say), and the local player count set by
+    # hand over IGDB's — the game page's Players section.
+    local_players: int | None
+    local_players_override: int | None
+    # IGDB had no count: another source's, and which (pcgamingwiki or steam).
+    local_players_fallback: int | None
+    local_players_fallback_source: str | None
+    online_multiplayer: bool | None
+    coop: bool | None
+    time_to_beat_main: int | None
 
 
 def _game_fields(game: Game, status: GameWithStatus) -> dict:
@@ -240,11 +252,27 @@ def game_detail_from_orm(
         age_ratings=game.age_ratings or {},
         time_to_beat=game.time_to_beat,
         created_at=game.created_at,
+        local_players=game.local_players,
+        local_players_override=game.local_players_override,
+        local_players_fallback=game.local_players_fallback,
+        local_players_fallback_source=game.local_players_fallback_source,
+        online_multiplayer=game.online_multiplayer,
+        coop=game.coop,
+        time_to_beat_main=game.time_to_beat_main,
     )
 
 
 class GameImportRequest(CamelModel):
     igdb_id: int
+
+
+class GameLocalPlayersRequest(CamelModel):
+    # Players on one console or screen; null goes back to IGDB's count.
+    local_players: int | None = Field(default=None, ge=1, le=16)
+
+
+class GameLocalPlayersResponse(CamelModel):
+    local_players_override: int | None
 
 
 class IGDBParentGameResponse(CamelModel):

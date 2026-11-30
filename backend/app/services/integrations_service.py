@@ -21,6 +21,8 @@ def get_status(user: User) -> IntegrationsStatusResponse:
         retroachievements_username=user.retroachievements_username,
         gog_configured=bool(user.gog_refresh_token),
         gog_username=user.gog_username,
+        epic_connected=bool(user.epic_refresh_token),
+        epic_display_name=user.epic_display_name,
     )
 
 

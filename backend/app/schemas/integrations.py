@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from pydantic import Field
+
 from app.schemas.base import CamelModel
 
 
@@ -17,6 +19,8 @@ class IntegrationsStatusResponse(CamelModel):
     retroachievements_username: str | None
     gog_configured: bool
     gog_username: str | None
+    epic_connected: bool
+    epic_display_name: str | None
 
 
 class UpdateSteamIdRequest(CamelModel):
@@ -128,6 +132,57 @@ class GogIgnoreResultResponse(CamelModel):
     ignored: int
     failed: int
     failures: list[GogSyncResultFailure]
+
+
+class GogStoreDetailsResponse(CamelModel):
+    name: str
+    summary: str | None
+    cover_url: str | None
+
+
+class EpicStatusResponse(CamelModel):
+    connected: bool
+    display_name: str | None
+    # Epic's sign-in page, opened in a popup by the Integrations page.
+    login_url: str
+
+
+class EpicConnectRequest(CamelModel):
+    # What Epic's page showed after signing in: its JSON, or just the authorization code.
+    pasted: str = Field(min_length=1, max_length=8192)
+
+
+class EpicEntryResponse(CamelModel):
+    epic_catalog_item_id: str
+    epic_name: str
+    status: str
+    game_id: int | None
+    game_name: str | None
+    game_slug: str | None
+    game_cover_url: str | None
+    # The catalog's box art, shown until the entry is matched.
+    epic_cover_url: str | None
+
+
+class SyncEpicEntriesRequest(CamelModel):
+    epic_catalog_item_ids: list[str] = Field(max_length=5000)
+
+
+class EpicResultFailure(CamelModel):
+    epic_catalog_item_id: str
+    error: str
+
+
+class EpicSyncResultResponse(CamelModel):
+    synced: int
+    failed: int
+    failures: list[EpicResultFailure]
+
+
+class EpicIgnoreResultResponse(CamelModel):
+    ignored: int
+    failed: int
+    failures: list[EpicResultFailure]
 
 
 class GogInstallerFileResponse(CamelModel):

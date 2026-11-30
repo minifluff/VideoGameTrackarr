@@ -15,6 +15,7 @@ import {
   listGames,
   mergeGameIntoIgdb,
   resyncGame,
+  setGameLocalPlayers,
   setGameSpine,
   startBulkImport,
   updateGameVisibility,
@@ -43,6 +44,15 @@ export function useSetGameSpine() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["games"] });
     },
+  });
+}
+
+// The game page and the lists' Players filter read it.
+export function useSetGameLocalPlayers(gameId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (localPlayers: number | null) => setGameLocalPlayers(gameId, localPlayers),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["games"] }),
   });
 }
 

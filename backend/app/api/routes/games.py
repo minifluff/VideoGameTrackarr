@@ -14,6 +14,8 @@ from app.schemas.game import (
     BookshelfEntryResponse,
     GameDetailResponse,
     GameImportRequest,
+    GameLocalPlayersRequest,
+    GameLocalPlayersResponse,
     GameSummaryResponse,
     SpineImportMatched,
     SpineImportResponse,
@@ -270,11 +272,21 @@ def create_manual_game(body: ManualGameCreateRequest, db: Session = Depends(get_
         platform_names=body.platform_names,
         notes=body.notes,
         steam_app_id=body.steam_app_id,
+        epic_catalog_item_id=body.epic_catalog_item_id,
         screenshot_urls=body.screenshot_urls,
         artwork_urls=body.artwork_urls,
         videos=[(video.name, video.video_id) for video in body.videos],
     )
     return _game_detail_response(db, game)
+
+
+@router.put("/{game_id}/local-players", response_model=GameLocalPlayersResponse)
+def set_local_players(
+    game_id: int, body: GameLocalPlayersRequest, db: Session = Depends(get_db)
+) -> GameLocalPlayersResponse:
+    return GameLocalPlayersResponse(
+        local_players_override=game_service.set_local_players(db, game_id, body.local_players)
+    )
 
 
 @router.patch("/{game_id}/manual", response_model=GameDetailResponse)

@@ -292,6 +292,11 @@ export const syncCrumbs: CrumbsFn = (_params, t) => [
   { label: t("nav.integrationSync") },
 ];
 
+export const localPlayerCountsSettingsCrumbs: CrumbsFn = (_params, t) => [
+  { label: t("nav.settings"), to: "/settings" },
+  { label: t("nav.localPlayerCounts") },
+];
+
 export const removeGamesCrumbs: CrumbsFn = (_params, t) => [
   { label: t("nav.settings"), to: "/settings" },
   { label: t("nav.removeGames") },

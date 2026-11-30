@@ -10,6 +10,7 @@ import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import EventIcon from "@mui/icons-material/Event";
 import ExtensionOffIcon from "@mui/icons-material/ExtensionOff";
 import GamesIcon from "@mui/icons-material/Games";
+import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
 import InfoIcon from "@mui/icons-material/Info";
 import InsightsIcon from "@mui/icons-material/Insights";
 import LabelIcon from "@mui/icons-material/Label";
@@ -119,6 +120,11 @@ export function getNavDestinations(t: TFunction, options?: NavDestinationOptions
         { to: "/settings/tags", label: t("nav.tagManager"), icon: <LabelIcon /> },
         { to: "/settings/platforms", label: t("nav.platformManager"), icon: <GamesIcon /> },
         { to: "/settings/jobs", label: t("nav.jobs"), icon: <RefreshIcon /> },
+        {
+          to: "/settings/local-player-counts",
+          label: t("nav.localPlayerCounts"),
+          icon: <GroupsOutlinedIcon />,
+        },
         { to: "/settings/integrations", label: t("nav.integrations"), icon: <CableIcon /> },
         { to: "/settings/emulation", label: t("nav.emulation"), icon: <SportsEsportsIcon /> },
         {

@@ -23,6 +23,7 @@ import GameProgressSection from "./GameProgressSection";
 import GuidesCheatsSection from "./GuidesCheatsSection";
 import NotesSection from "./NotesSection";
 import NotFoundPage from "./NotFoundPage";
+import PlayersSection from "./PlayersSection";
 import TagsSection from "./TagsSection";
 
 // Total fixed chrome stacked above the scrollable content: AppShell.tsx's AppBar (56px
@@ -162,6 +163,11 @@ const GameDetails = () => {
                 gameCategory={game.category}
                 hideFromPublic={game.hideFromPublic}
               />
+            </Card>
+          ) : null}
+          {!isAutoDiscovered ? (
+            <Card id="players" sx={sectionCardSx}>
+              <PlayersSection {...game} />
             </Card>
           ) : null}
           {!hasParentGame ? (

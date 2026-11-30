@@ -48,6 +48,9 @@ const PlatformsPage = lazy(() => import("./components/PlatformsPage"));
 const About = lazy(() => import("./components/About"));
 const EmulationPage = lazy(() => import("./components/EmulationPage"));
 const JobsPage = lazy(() => import("./components/JobsPage"));
+const LocalPlayerCountsSettingsPage = lazy(
+  () => import("./components/LocalPlayerCountsSettingsPage")
+);
 const PublicGameDetailsPage = lazy(() => import("./components/PublicGameDetailsPage"));
 const PublicGamesListPage = lazy(() => import("./components/PublicGamesListPage"));
 const PublicGamesPage = lazy(() => import("./components/PublicGamesPage"));
@@ -105,6 +108,7 @@ import {
   seriesCrumbs,
   settingsCrumbs,
   syncCrumbs,
+  localPlayerCountsSettingsCrumbs,
   removeGamesCrumbs,
   playniteSyncCrumbs,
   tagManagerCrumbs,
@@ -322,6 +326,15 @@ const router = createBrowserRouter([
           {
             path: "/settings/gog-sync",
             element: <Navigate to="/settings/sync?tab=gog" replace />,
+          },
+          {
+            path: "/settings/epic-sync",
+            element: <Navigate to="/settings/sync?tab=epic" replace />,
+          },
+          {
+            path: "/settings/local-player-counts",
+            element: <LocalPlayerCountsSettingsPage />,
+            handle: { crumbs: localPlayerCountsSettingsCrumbs },
           },
           {
             path: "/settings/remove-games",

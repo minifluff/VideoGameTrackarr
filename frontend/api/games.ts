@@ -331,6 +331,14 @@ export async function setGameSpine(gameId: number, spineUrl: string | null): Pro
   return response.data;
 }
 
+// Players on one console or screen, set by hand over IGDB's count; null goes back to IGDB's.
+export async function setGameLocalPlayers(gameId: number, localPlayers: number | null): Promise<number | null> {
+  const response = await apiClient.put<{ localPlayersOverride: number | null }>(`/api/games/${gameId}/local-players`, {
+    localPlayers,
+  });
+  return response.data.localPlayersOverride;
+}
+
 export async function importSpines(files: File[]): Promise<SpineImportResult> {
   const formData = new FormData();
   // The filename carries the folder path (webkitRelativePath from the folder

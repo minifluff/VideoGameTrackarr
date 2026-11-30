@@ -6,7 +6,7 @@ import zipfile
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import BACKEND_DIR
@@ -26,6 +26,7 @@ from app.models.catalog import (
     ReleaseDate,
     Screenshot,
 )
+from app.models.epic import EpicLibraryEntry
 from app.models.hardware import (
     Accessory,
     AccessoryCompatibility,
@@ -152,6 +153,7 @@ def build_backup_payload(db: Session, *, roms: bool = False, bios: bool = False)
                 screenshot_urls=custom_media.get(g.id, no_media)[0],
                 artwork_urls=custom_media.get(g.id, no_media)[1],
                 videos=custom_media.get(g.id, no_media)[2],
+                local_players_override=g.local_players_override,
             )
             for g in db.scalars(select(Game))
         ],
@@ -576,6 +578,9 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
     db.execute(delete(Artwork))
     db.execute(delete(GameVideo))
     db.execute(delete(ReleaseDate))
+    # Epic Store Sync entries keep their ignores but lose their match (the next Import
+    # re-matches them). The Epic account itself is never in a backup.
+    db.execute(update(EpicLibraryEntry).values(game_id=None))
     db.execute(delete(Game))
     db.execute(delete(Tag))
     db.execute(delete(Region))
@@ -609,6 +614,7 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
                 category=GameCategory(g.category) if g.category else None,
                 igdb_category_id=g.igdb_category_id,
                 parent_game_id=g.parent_game_id,
+                local_players_override=g.local_players_override,
             )
         )
     db.flush()

@@ -41,6 +41,7 @@ from app.api.routes import (
     integrations,
     jobs,
     library,
+    local_player_counts,
     notes,
     platforms,
     progress,
@@ -354,6 +355,7 @@ app.include_router(share.public_router)
 app.include_router(system.router)
 app.include_router(integrations.router)
 app.include_router(integrations.download_router)
+app.include_router(local_player_counts.router)
 app.include_router(achievements.router)
 app.include_router(sales_tracking.router)
 app.include_router(roms.router)

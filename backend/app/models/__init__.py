@@ -25,6 +25,7 @@ from app.models.catalog import (  # noqa: F401
     ReleaseDate,
     Screenshot,
 )
+from app.models.epic import EpicLibraryEntry  # noqa: F401
 from app.models.events import Event, EventGame, EventNetwork, EventVideo  # noqa: F401
 from app.models.gog import GogDownload, GogLibraryEntry  # noqa: F401
 from app.models.hardware import (  # noqa: F401

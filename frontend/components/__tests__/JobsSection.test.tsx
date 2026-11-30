@@ -49,6 +49,23 @@ describe("JobsSection GOG job labels", () => {
   });
 });
 
+describe("JobsSection Epic and player-count job labels", () => {
+  it("shows display names for the Epic import and the player-count fill instead of their raw ids", () => {
+    jobsList = [idleJob("epic_import"), idleJob("players_fill")];
+
+    render(<JobsSection />);
+
+    expect(screen.getByText("Epic Games Store import")).toBeInTheDocument();
+    expect(screen.getByText("Fill in player counts")).toBeInTheDocument();
+    expect(screen.queryByText("epic_import")).not.toBeInTheDocument();
+    expect(screen.queryByText("players_fill")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Fetches your Epic Games Store library and matches it to your catalog/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Looks up a local player count on PCGamingWiki/)).toBeInTheDocument();
+  });
+});
+
 describe("JobsSection friendly scheduler", () => {
   it("shows a daily schedule in the friendly controls with a relative next run", () => {
     const browserTimeZone = getBrowserTimeZone();

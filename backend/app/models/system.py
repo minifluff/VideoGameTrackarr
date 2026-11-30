@@ -51,6 +51,19 @@ class User(TimestampMixin, Base):
     gog_username: Mapped[str | None] = mapped_column(
         String(64), comment="GOG username shown on the Integrations page"
     )
+    # The connected Epic Games account (see app/services/epic_service.py), kept the same way
+    # as GOG's: encrypted with the SMB Fernet key when one is configured, never sent to the
+    # browser or put in backups.
+    epic_refresh_token: Mapped[str | None] = mapped_column(
+        String(2048),
+        comment="Epic Games OAuth refresh token, saved when Epic is connected on the Integrations page; "
+        "encrypted with the SMB Fernet key when one is configured, else plaintext like the SMB passwords. "
+        "The refresh token rotates on every use — the stored value is replaced whenever a refresh returns a new one",
+    )
+    epic_account_id: Mapped[str | None] = mapped_column(String(64), comment="Connected Epic account id")
+    epic_display_name: Mapped[str | None] = mapped_column(
+        String(64), comment="Connected Epic account's display name"
+    )
     playnite_smb_path: Mapped[str | None] = mapped_column(
         String(1024), comment="SMB/network path to the Playnite data folder (e.g. \\\\server\\share\\Playnite)"
     )

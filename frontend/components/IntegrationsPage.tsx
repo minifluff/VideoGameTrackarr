@@ -40,11 +40,13 @@ import {
 } from "../hooks/useAchievements";
 import { useClearPlayniteCache, usePlayniteConfig, useTestPlayniteConnection, useUpdatePlayniteConfig } from "../hooks/usePlaynite";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
+import EpicConnectSection from "./EpicConnectSection";
 
 type IntegrationSectionId =
   | "igdb"
   | "steam"
   | "gog"
+  | "epic"
   | "playnite"
   | "retroachievements"
   | "itad"
@@ -530,6 +532,7 @@ const IntegrationsPage = () => {
     igdb: false,
     steam: false,
     gog: false,
+    epic: false,
     playnite: false,
     retroachievements: false,
     itad: false,
@@ -647,6 +650,10 @@ const IntegrationsPage = () => {
           <Divider sx={{ my: 3 }} />
 
           <GogSection open={openSections.gog} onToggle={() => toggleSection("gog")} />
+
+          <Divider sx={{ my: 3 }} />
+
+          <EpicConnectSection open={openSections.epic} onToggle={() => toggleSection("epic")} />
 
           <Divider sx={{ my: 3 }} />
 

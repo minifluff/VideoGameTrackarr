@@ -42,6 +42,10 @@ class JobDefinition:
     # function defaults it to a no-op) so existing direct/unit-test callers that only pass
     # session_factory keep working unchanged.
     run: Callable[[Callable[[], Session], Callable[[int, int], None]], dict[str, Any]]
+    # False keeps the job out of the Jobs page list (it is run from its own settings
+    # page instead, e.g. the players fill job) while still triggerable by id through
+    # /api/jobs/{id}/run. Defaults True: every existing job is listed.
+    listed: bool = True
 
 
 # Process-global, in-memory — generalizes app/services/restore_job.py's single global slot

@@ -59,6 +59,14 @@ const JOB_DISPLAY_KEYS: Record<string, { nameKey: string; descriptionKey: string
     nameKey: "settings.jobs.jobs.gogImport.name",
     descriptionKey: "settings.jobs.jobs.gogImport.description",
   },
+  epic_import: {
+    nameKey: "settings.jobs.jobs.epicImport.name",
+    descriptionKey: "settings.jobs.jobs.epicImport.description",
+  },
+  players_fill: {
+    nameKey: "settings.jobs.jobs.playersFill.name",
+    descriptionKey: "settings.jobs.jobs.playersFill.description",
+  },
   gog_download: {
     nameKey: "settings.jobs.jobs.gogDownload.name",
     descriptionKey: "settings.jobs.jobs.gogDownload.description",
@@ -92,7 +100,22 @@ const STATUS_CHIP_COLOR: Record<JobRunStatus, ChipProps["color"]> = {
   failed: "error",
 };
 
-function JobCard({ job }: { job: JobSummary }) {
+// Also used on its own, for a job that lives on its feature's page (Settings → Local Player Counts).
+// A job's result is free-form; only one with the usual counts gets the summary and failure
+// list, so a job that returns something else can't break the card.
+function isResyncJobResult(
+  result: Record<string, unknown> | null
+): result is ResyncJobResult & Record<string, unknown> {
+  return (
+    result !== null &&
+    typeof result.total === "number" &&
+    typeof result.succeeded === "number" &&
+    typeof result.failed === "number" &&
+    Array.isArray(result.failures)
+  );
+}
+
+export function JobCard({ job }: { job: JobSummary }) {
   const { t } = useTranslation();
   const runJob = useRunJob();
   const acknowledge = useAcknowledgeJobStatus();
@@ -102,7 +125,7 @@ function JobCard({ job }: { job: JobSummary }) {
   const [showFailures, setShowFailures] = useState(false);
 
   const isRunning = job.run.status === "running";
-  const result = job.run.result as ResyncJobResult | null;
+  const result = isResyncJobResult(job.run.result) ? job.run.result : null;
 
   const handleRun = async () => {
     try {

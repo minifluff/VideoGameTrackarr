@@ -334,6 +334,16 @@ def set_game_visibility(db: Session, game_id: int, hide_from_public: bool) -> Ga
     return get_game_detail(db, game_id)
 
 
+def set_local_players(db: Session, game_id: int, local_players: int | None) -> int | None:
+    """The local player count set by hand over IGDB's, or None to go back to IGDB's."""
+    game = db.get(Game, game_id)
+    if game is None:
+        raise NotFoundError(f"Game {game_id} not found")
+    game.local_players_override = local_players
+    db.commit()
+    return game.local_players_override
+
+
 def bulk_set_game_visibility(db: Session, game_ids: list[int], hide_from_public: bool) -> int:
     """Bulk version of set_game_visibility — single commit for all games."""
     count = 0

@@ -9,6 +9,11 @@ from app.api.deps import get_current_user, get_db, get_session_factory
 from app.core.security import TokenError, TokenType, create_gog_installer_download_token, decode_token
 from app.models.system import User
 from app.schemas.integrations import (
+    EpicConnectRequest,
+    EpicEntryResponse,
+    EpicIgnoreResultResponse,
+    EpicStatusResponse,
+    EpicSyncResultResponse,
     GogConnectRequest,
     GogDownloadInstallerRequest,
     GogDownloadLinkResponse,
@@ -18,6 +23,7 @@ from app.schemas.integrations import (
     GogInstallersResponse,
     GogQueueDownloadRequest,
     GogStatusResponse,
+    GogStoreDetailsResponse,
     GogSyncResultResponse,
     IgnoreResultResponse,
     IntegrationsStatusResponse,
@@ -34,12 +40,14 @@ from app.schemas.integrations import (
     SteamEntryResponse,
     SteamStoreDetailsResponse,
     SteamWishlistEntryResponse,
+    SyncEpicEntriesRequest,
     SyncGogEntriesRequest,
     SyncResultResponse,
     SyncSteamEntriesRequest,
     UpdateSteamIdRequest,
 )
 from app.services import (
+    epic_service,
     gog_jobs,
     gog_service,
     integrations_service,
@@ -47,6 +55,7 @@ from app.services import (
     steam_service,
     steam_wishlist_service,
 )
+from app.services.epic_client import EpicAuthError
 from app.services.exceptions import NotFoundError
 from app.services.gog_client import GogAuthError
 from app.services.playnite_service import PlayniteError
@@ -237,6 +246,80 @@ def unlink_gog_entry(gog_product_id: int, db: Session = Depends(get_db)) -> GogE
     return _gog_entry_response(gog_service.unlink_entry(db, gog_product_id))
 
 
+# --- Epic Store Sync -------------------------------------------------------------------------
+
+
+@router.get("/api/integrations/epic", response_model=EpicStatusResponse)
+def get_epic_status(current_user: User = Depends(get_current_user)) -> EpicStatusResponse:
+    return EpicStatusResponse.model_validate(epic_service.get_status(current_user))
+
+
+@router.post("/api/integrations/epic/connect", response_model=EpicStatusResponse)
+async def connect_epic(
+    payload: EpicConnectRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> EpicStatusResponse:
+    # Like GOG's: a bad or spent sign-in is fixed by signing in again, so a 422.
+    try:
+        updated_user = await epic_service.connect(db, current_user, payload.pasted)
+    except EpicAuthError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return EpicStatusResponse.model_validate(epic_service.get_status(updated_user))
+
+
+@router.post("/api/integrations/epic/disconnect", response_model=EpicStatusResponse)
+def disconnect_epic(
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+) -> EpicStatusResponse:
+    return EpicStatusResponse.model_validate(epic_service.get_status(epic_service.disconnect(db, current_user)))
+
+
+@router.get("/api/integrations/epic/entries", response_model=list[EpicEntryResponse])
+def get_epic_entries(db: Session = Depends(get_db)) -> list[EpicEntryResponse]:
+    return [_epic_entry_response(item) for item in epic_service.list_entries(db)]
+
+
+@router.post("/api/integrations/epic/sync", response_model=EpicSyncResultResponse)
+def sync_epic_entries(payload: SyncEpicEntriesRequest, db: Session = Depends(get_db)) -> EpicSyncResultResponse:
+    return EpicSyncResultResponse.model_validate(epic_service.sync_entries(db, payload.epic_catalog_item_ids))
+
+
+# The bulk Ignore route sits above every /epic/{catalog_item_id}/... route: declared after
+# them, "/epic/ignore" would match "/epic/{catalog_item_id}/ignore" first and fail
+# with a 422 on "ignore".
+@router.post("/api/integrations/epic/ignore", response_model=EpicIgnoreResultResponse)
+def ignore_epic_entries(payload: SyncEpicEntriesRequest, db: Session = Depends(get_db)) -> EpicIgnoreResultResponse:
+    return EpicIgnoreResultResponse.model_validate(epic_service.ignore_entries(db, payload.epic_catalog_item_ids))
+
+
+@router.post("/api/integrations/epic/{catalog_item_id}/ignore", response_model=EpicEntryResponse)
+def ignore_epic_entry(catalog_item_id: str, db: Session = Depends(get_db)) -> EpicEntryResponse:
+    return _epic_entry_response(epic_service.ignore_entry(db, catalog_item_id))
+
+
+@router.post("/api/integrations/epic/{catalog_item_id}/unignore", response_model=EpicEntryResponse)
+def unignore_epic_entry(catalog_item_id: str, db: Session = Depends(get_db)) -> EpicEntryResponse:
+    return _epic_entry_response(epic_service.unignore_entry(db, catalog_item_id))
+
+
+@router.post("/api/integrations/epic/{catalog_item_id}/relink", response_model=EpicEntryResponse)
+def relink_epic_entry(
+    catalog_item_id: str, payload: RelinkSteamEntryRequest, db: Session = Depends(get_db)
+) -> EpicEntryResponse:
+    return _epic_entry_response(epic_service.relink_entry(db, catalog_item_id, payload.game_id))
+
+
+@router.post("/api/integrations/epic/{catalog_item_id}/unlink", response_model=EpicEntryResponse)
+def unlink_epic_entry(catalog_item_id: str, db: Session = Depends(get_db)) -> EpicEntryResponse:
+    return _epic_entry_response(epic_service.unlink_entry(db, catalog_item_id))
+
+
+@router.get("/api/integrations/epic/{catalog_item_id}/store-details", response_model=GogStoreDetailsResponse)
+def get_epic_store_details(catalog_item_id: str, db: Session = Depends(get_db)) -> GogStoreDetailsResponse:
+    return GogStoreDetailsResponse.model_validate(epic_service.get_store_details(db, catalog_item_id))
+
+
 @router.get("/api/integrations/gog/games/{game_id}/installers", response_model=GogInstallersResponse)
 async def get_gog_installers(
     game_id: int,
@@ -374,6 +457,21 @@ def download_gog_installer_file_by_token(
         raise HTTPException(status_code=401, detail="Invalid or expired download link")
     path = gog_service.get_download_file_path(db, game_id, file_id)
     return FileResponse(path, media_type="application/octet-stream", filename=path.name)
+
+
+def _epic_entry_response(item: epic_service.EpicEntryWithStatus) -> EpicEntryResponse:
+    entry = item.entry
+    game = entry.game
+    return EpicEntryResponse(
+        epic_catalog_item_id=entry.epic_catalog_item_id,
+        epic_name=entry.epic_name,
+        status=item.status.value,
+        game_id=game.id if game else None,
+        game_name=game.name if game else None,
+        game_slug=game.slug if game else None,
+        game_cover_url=game.cover_url if game else None,
+        epic_cover_url=entry.epic_cover_url,
+    )
 
 
 def _gog_entry_response(item: "gog_service.GogEntryWithStatus") -> GogEntryResponse:

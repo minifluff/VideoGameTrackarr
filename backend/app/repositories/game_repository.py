@@ -25,6 +25,7 @@ from app.models.catalog import (
     ReleaseDate,
     Screenshot,
 )
+from app.models.epic import EpicLibraryEntry
 from app.models.library import (
     GameGuide,
     GameProgress,
@@ -38,6 +39,7 @@ from app.models.library import (
     RomFile,
     RomSaveState,
 )
+from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
 from app.services import guide_service
 
 # Repositories only add/flush/delete — they never commit. The service (or script) that
@@ -648,7 +650,10 @@ def _apply_optional_game_filters(
     # a comparison — so each of these filters only keeps games IGDB actually knows about.
     # time_to_beat_min/max are hours; time_to_beat_main is stored in seconds.
     if local_players_min is not None:
-        stmt = stmt.where(Game.local_players >= local_players_min)
+        stmt = stmt.where(
+            func.coalesce(Game.local_players_override, Game.local_players, Game.local_players_fallback)
+            >= local_players_min
+        )
     if online_multiplayer_only:
         stmt = stmt.where(Game.online_multiplayer.is_(True))
     if coop_only:
@@ -877,6 +882,70 @@ def list_igdb_linked_games(db: Session) -> list[tuple[int, str]]:
     return [(row[0], row[1]) for row in db.execute(stmt)]
 
 
+# IGDB's platform id for PC (Microsoft Windows): the games worth looking up on PCGamingWiki.
+PC_IGDB_PLATFORM_ID = 6
+
+
+@dataclass(frozen=True)
+class GameMissingLocalPlayers:
+    id: int
+    name: str
+    steam_app_id: int | None
+    on_pc: bool
+
+
+def list_games_missing_local_players(db: Session, *, include_filled: bool = False) -> list[GameMissingLocalPlayers]:
+    """Owned or wishlisted top-level games with no local player count from IGDB or by hand —
+    what the players fill job (app/services/players_fill_jobs.py) looks up elsewhere; the ones
+    it already filled in only with include_filled. The Steam AppID comes from the Steam
+    library/wishlist match, when there is one."""
+    steam_app_id = func.coalesce(
+        select(SteamLibraryEntry.steam_app_id).where(SteamLibraryEntry.game_id == Game.id).limit(1).scalar_subquery(),
+        select(SteamWishlistEntry.steam_app_id).where(SteamWishlistEntry.game_id == Game.id).limit(1).scalar_subquery(),
+    )
+    on_pc = exists().where(
+        GamePlatform.game_id == Game.id,
+        GamePlatform.platform_id == Platform.id,
+        Platform.igdb_id == PC_IGDB_PLATFORM_ID,
+    )
+    stmt = (
+        select(Game.id, Game.name, steam_app_id, on_pc)
+        .where(
+            Game.parent_game_id.is_(None),
+            Game.local_players.is_(None),
+            Game.local_players_override.is_(None),
+            exists().where(LibraryItem.game_id == Game.id),
+        )
+        .order_by(Game.id)
+    )
+    if not include_filled:
+        stmt = stmt.where(Game.local_players_fallback.is_(None))
+    return [GameMissingLocalPlayers(*row) for row in db.execute(stmt)]
+
+
+def alternative_names_by_game(db: Session, game_ids: list[int]) -> dict[int, list[str]]:
+    """IGDB's alternative names for each game, in id order."""
+    names: dict[int, list[str]] = {}
+    if not game_ids:
+        return names
+    stmt = (
+        select(GameAlternativeName.game_id, GameAlternativeName.name)
+        .where(GameAlternativeName.game_id.in_(game_ids))
+        .order_by(GameAlternativeName.id)
+    )
+    for game_id, name in db.execute(stmt):
+        names.setdefault(game_id, []).append(name)
+    return names
+
+
+def set_local_players_fallback(db: Session, game_id: int, local_players: int | None, source: str | None) -> None:
+    db.execute(
+        update(Game)
+        .where(Game.id == game_id)
+        .values(local_players_fallback=local_players, local_players_fallback_source=source)
+    )
+
+
 def list_addons(db: Session, parent_game_id: int) -> list[GameWithStatus]:
     stmt = (
         select(
@@ -920,6 +989,11 @@ def upsert_game_from_igdb(db: Session, igdb_id: int, auto_discovered: bool = Fal
 
     for key, value in fields.items():
         setattr(game, key, value)
+    # IGDB has a count now: one filled in from another source while it had none would only
+    # linger unused (the Players filter takes IGDB's first), so it goes.
+    if fields.get("local_players") is not None:
+        game.local_players_fallback = None
+        game.local_players_fallback_source = None
 
     db.flush()
     return game
@@ -957,6 +1031,15 @@ def merge_game(db: Session, source: Game, target: Game) -> None:
     db.execute(update(GameGuide).where(GameGuide.game_id == source.id).values(game_id=target.id))
     db.execute(update(GameTag).where(GameTag.game_id == source.id).values(game_id=target.id))
     db.execute(update(Game).where(Game.parent_game_id == source.id).values(parent_game_id=target.id))
+    # An Epic Store Sync match follows the game, unless the target already has one of
+    # its own (then the source's match is dropped, not duplicated). Fork note: the
+    # fork's GOG entries are not moved by merge — a pre-existing fork gap, unchanged here.
+    target_has_epic = db.scalar(select(exists().where(EpicLibraryEntry.game_id == target.id)))
+    db.execute(
+        update(EpicLibraryEntry)
+        .where(EpicLibraryEntry.game_id == source.id)
+        .values(game_id=None if target_has_epic else target.id)
+    )
     db.delete(source)
     db.flush()
 
@@ -1027,6 +1110,9 @@ def delete_game_with_addons(db: Session, game: Game) -> list[str]:
     db.execute(delete(GameVideo).where(GameVideo.game_id.in_(game_ids)))
     db.execute(delete(ReleaseDate).where(ReleaseDate.game_id.in_(game_ids)))
     db.execute(delete(GameAlternativeName).where(GameAlternativeName.game_id.in_(game_ids)))
+    # An Epic Store Sync match is lost, not deleted: the entry stays for the next Import
+    # to re-match (its ignores and relinks live on the entry, not the game).
+    db.execute(update(EpicLibraryEntry).where(EpicLibraryEntry.game_id.in_(game_ids)).values(game_id=None))
     db.execute(delete(Game).where(Game.id.in_(game_ids)))
     return rom_filenames
 
