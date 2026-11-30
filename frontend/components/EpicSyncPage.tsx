@@ -95,7 +95,7 @@ const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const [ignoreTarget, setIgnoreTarget] = useState<EpicEntry[] | null>(null);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
-  const [hideSynced, setHideSynced] = useSessionState("epicSync.hideSynced", false);
+  const [hideSynced, setHideSynced] = useSessionState("epicSync.hideSynced", true);
   const [sortBy, setSortBy] = useSessionState<"name" | "status">("epicSync.sortBy", "name");
   const [sortDirection, setSortDirection] = useSessionState<"asc" | "desc">("epicSync.sortDirection", "asc");
 

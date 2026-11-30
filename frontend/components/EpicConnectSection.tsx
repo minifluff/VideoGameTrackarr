@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import LoginIcon from "@mui/icons-material/Login";
@@ -172,19 +171,13 @@ const EpicConnectSection = ({ open, onToggle }: { open: boolean; onToggle: () =>
 
         {connected ? (
           <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-              <CheckCircleIcon color="success" fontSize="small" />
-              <Typography variant="body2" color="text.secondary">
-                {status?.displayName
-                  ? t("settings.integrations.epicConnectedAs", { username: status.displayName })
-                  : t("settings.integrations.epicConnectedNoName")}
-              </Typography>
-            </Stack>
             <Typography variant="body2" color="text.secondary">
-              {t("settings.integrations.epicConnectedHelperText")}
+              {status?.displayName
+                ? t("settings.integrations.epicConnectedAs", { username: status.displayName })
+                : t("settings.integrations.epicConnectedNoName")}
             </Typography>
             <Button
-              color="error"
+              variant="outlined"
               onClick={() => setConfirmDisconnect(true)}
               disabled={disconnect.isPending}
             >

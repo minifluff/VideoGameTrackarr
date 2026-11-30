@@ -127,6 +127,9 @@ describe("EpicSyncPage", { timeout: 20_000 }, () => {
     ];
     renderPage();
 
+    // Hide synced is on by default — turn it off to see every status
+    fireEvent.click(screen.getByLabelText("Hide synced"));
+
     for (const label of ["New", "Up to date", "No catalog match", "Ignored"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
@@ -172,12 +175,18 @@ describe("EpicSyncPage", { timeout: 20_000 }, () => {
     ];
     renderPage();
 
-    fireEvent.click(screen.getByLabelText("Hide synced"));
-
+    // Hide synced is on by default
+    expect(screen.getByLabelText("Hide synced")).toBeChecked();
     expect(screen.getByText("New Game")).toBeInTheDocument();
     expect(screen.getByText("Unmatched Game")).toBeInTheDocument();
     expect(screen.queryByText("Synced Game")).not.toBeInTheDocument();
     expect(screen.queryByText("Ignored Game")).not.toBeInTheDocument();
+
+    // Turning it off brings the hidden rows back
+    fireEvent.click(screen.getByLabelText("Hide synced"));
+
+    expect(screen.getByText("Synced Game")).toBeInTheDocument();
+    expect(screen.getByText("Ignored Game")).toBeInTheDocument();
   });
 
   it("ignores the selection after confirming", async () => {
@@ -195,6 +204,9 @@ describe("EpicSyncPage", { timeout: 20_000 }, () => {
     entries = [entry("a4", "Ignored Game", "ignored")];
     unignore.mockResolvedValue(entry("a4", "Ignored Game", "no_match"));
     renderPage();
+
+    // Hide synced is on by default — turn it off to see the ignored row
+    fireEvent.click(screen.getByLabelText("Hide synced"));
 
     fireEvent.click(screen.getByRole("button", { name: "Un-ignore" }));
 
