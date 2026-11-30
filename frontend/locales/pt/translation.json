@@ -707,7 +707,12 @@
       "retroachievementsApiKeyPlaceholder": "Cole sua chave de API web",
       "retroachievementsApiKeySet": "A chave de API está salva (deixe em branco para mantê-la)",
       "retroachievementsSaved": "Configurações do RetroAchievements salvas.",
-      "retroachievementsSaveError": "Não foi possível salvar as configurações do RetroAchievements. Tente novamente."
+      "retroachievementsSaveError": "Não foi possível salvar as configurações do RetroAchievements. Tente novamente.",
+      "syncPlatformLabel": "Platform for imported games",
+      "syncPlatformHelper": "New games imported or synced from {{store}} land on this platform.",
+      "syncPlatformDefault": "Default ({{name}})",
+      "syncPlatformSaved": "Sync platform saved.",
+      "syncPlatformSaveError": "Couldn't save the sync platform."
     },
     "localPlayerCounts": {
       "description": "De onde vem o número de jogadores locais do filtro Jogadores: primeiro o que indica na página do jogo, depois o do IGDB e depois o preenchido abaixo a partir do PCGamingWiki (jogos de PC) ou da loja Steam (jogos associados ao Steam). Uma ressincronização nunca altera os que indica; um preenchido desaparece quando o IGDB tem o seu próprio número.",

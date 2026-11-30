@@ -14,7 +14,7 @@ from app.repositories import (
     steam_repository,
     steam_wishlist_repository,
 )
-from app.services import library_service, progress_service
+from app.services import integrations_service, library_service, progress_service
 from app.services.exceptions import ConflictError, NotFoundError
 
 # IGDB's platform id for "PC (Microsoft Windows)" — well-known/stable, confirmed via search
@@ -145,12 +145,16 @@ def _find_steam_library_item(db: Session, game_id: int) -> LibraryItem | None:
 def _sync_one(db: Session, entry: SteamLibraryEntry) -> None:
     steam_item = _find_steam_library_item(db, entry.game_id)
     if steam_item is None or steam_item.platform_id is None:
-        # Steam entries sync to a dedicated "Steam" platform — the user can repoint its
-        # platform afterward like any other library item, and _find_steam_library_item above
-        # will keep recognizing it as "the Steam copy" wherever they move it. Also covers the
-        # edge case of a manually-created Steam entry with no platform set yet (platform_id
-        # is an optional field on every library item) — progress has to land somewhere.
-        steam_platform = platform_repository.get_or_create_by_name(db, "Steam")
+        # New copies land on the platform picked for Steam Sync (or the dedicated
+        # "Steam" platform when none is picked) — the user can repoint its platform
+        # afterward like any other library item, and _find_steam_library_item above
+        # will keep recognizing it as "the Steam copy" wherever they move it. Also
+        # covers the edge case of a manually-created Steam entry with no platform
+        # set yet (platform_id is an optional field on every library item) — progress
+        # has to land somewhere. An existing item keeps its own platform; only the
+        # platform used for a fresh copy (or for progress when the item has none)
+        # comes from the picker.
+        steam_platform = integrations_service.resolve_sync_platform(db, "steam")
         if steam_item is None:
             library_service.add_library_item(
                 db,

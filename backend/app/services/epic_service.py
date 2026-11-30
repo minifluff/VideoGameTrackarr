@@ -8,8 +8,8 @@ from app.core.security import decrypt_smb_password, encrypt_smb_password
 from app.models.epic import EpicLibraryEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.models.system import User
-from app.repositories import epic_repository, game_repository, library_item_repository, platform_repository
-from app.services import library_service
+from app.repositories import epic_repository, game_repository, library_item_repository
+from app.services import integrations_service, library_service
 from app.services.epic_client import (
     EPIC_LOGIN_URL,
     EpicClient,
@@ -17,7 +17,6 @@ from app.services.epic_client import (
     extract_code,
 )
 from app.services.exceptions import ConflictError, NotFoundError
-from app.services.steam_service import PC_IGDB_PLATFORM_ID
 
 # The storefront label the copy dialog offers (see storefront_matching.py), so price tracking
 # and the PC · Epic Games Store card pick these copies up.
@@ -138,10 +137,9 @@ def _find_epic_library_item(db: Session, game_id: int) -> LibraryItem | None:
 
 def _sync_one(db: Session, entry: EpicLibraryEntry) -> None:
     if _find_epic_library_item(db, entry.game_id) is None:
-        # PC (Windows) by default, the same as Steam and GOG Sync; the user can repoint it.
-        pc_platform = platform_repository.get_or_create_by_igdb(
-            db, igdb_id=PC_IGDB_PLATFORM_ID, name="PC (Microsoft Windows)", slug="win", abbreviation="PC"
-        )
+        # New copies land on the platform picked for Epic Store Sync — PC
+        # (Microsoft Windows) when none is picked; the user can repoint it.
+        pc_platform = integrations_service.resolve_sync_platform(db, "epic")
         library_service.add_library_item(
             db,
             entry.game_id,

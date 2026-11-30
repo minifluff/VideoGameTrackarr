@@ -707,7 +707,12 @@
       "retroachievementsApiKeyPlaceholder": "Collez votre clé API Web",
       "retroachievementsApiKeySet": "La clé API est enregistrée (laissez vide pour la conserver)",
       "retroachievementsSaved": "Paramètres RetroAchievements enregistrés.",
-      "retroachievementsSaveError": "Impossible d'enregistrer les paramètres RetroAchievements. Veuillez réessayer."
+      "retroachievementsSaveError": "Impossible d'enregistrer les paramètres RetroAchievements. Veuillez réessayer.",
+      "syncPlatformLabel": "Platform for imported games",
+      "syncPlatformHelper": "New games imported or synced from {{store}} land on this platform.",
+      "syncPlatformDefault": "Default ({{name}})",
+      "syncPlatformSaved": "Sync platform saved.",
+      "syncPlatformSaveError": "Couldn't save the sync platform."
     },
     "localPlayerCounts": {
       "description": "D'où vient le nombre de joueurs en local du filtre Joueurs : d'abord celui que vous indiquez sur la page du jeu, puis celui d'IGDB, puis celui complété ci-dessous depuis PCGamingWiki (jeux PC) ou la boutique Steam (jeux associés à Steam). Une resynchronisation ne change jamais ceux que vous indiquez ; un nombre complété disparaît dès qu'IGDB a le sien.",

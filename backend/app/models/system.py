@@ -64,6 +64,19 @@ class User(TimestampMixin, Base):
     epic_display_name: Mapped[str | None] = mapped_column(
         String(64), comment="Connected Epic account's display name"
     )
+    # The platform each store sync lands new copies on, chosen on the Integrations page.
+    # Null means the store default (Steam: "Steam", GOG: gog-galaxy, Epic: PC). No
+    # foreign key — deleting a platform must never be blocked by these; a stored id
+    # that no longer resolves falls back to the default at sync time.
+    steam_sync_platform_id: Mapped[int | None] = mapped_column(
+        Integer, comment="Platform Steam Sync lands new copies on — null means the Steam platform"
+    )
+    gog_sync_platform_id: Mapped[int | None] = mapped_column(
+        Integer, comment="Platform GOG Sync lands new copies on — null means the gog-galaxy platform"
+    )
+    epic_sync_platform_id: Mapped[int | None] = mapped_column(
+        Integer, comment="Platform Epic Store Sync lands new copies on — null means PC (Microsoft Windows)"
+    )
     playnite_smb_path: Mapped[str | None] = mapped_column(
         String(1024), comment="SMB/network path to the Playnite data folder (e.g. \\\\server\\share\\Playnite)"
     )

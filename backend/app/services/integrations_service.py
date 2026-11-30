@@ -1,8 +1,19 @@
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.models.catalog import Platform
 from app.models.system import User
+from app.repositories import platform_repository
 from app.schemas.integrations import IntegrationsStatusResponse
+
+# The store keys the sync-platform picker accepts, each mapped to its column on
+# the user row — the routes pass one of these through verbatim.
+SYNC_PLATFORM_COLUMNS = {
+    "steam": "steam_sync_platform_id",
+    "gog": "gog_sync_platform_id",
+    "epic": "epic_sync_platform_id",
+}
 
 
 def get_status(user: User) -> IntegrationsStatusResponse:
@@ -23,6 +34,9 @@ def get_status(user: User) -> IntegrationsStatusResponse:
         gog_username=user.gog_username,
         epic_connected=bool(user.epic_refresh_token),
         epic_display_name=user.epic_display_name,
+        steam_sync_platform_id=user.steam_sync_platform_id,
+        gog_sync_platform_id=user.gog_sync_platform_id,
+        epic_sync_platform_id=user.epic_sync_platform_id,
     )
 
 
@@ -31,3 +45,50 @@ def set_steam_id(db: Session, user: User, steam_id_64: str | None) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def set_sync_platform(db: Session, user: User, store: str, platform_id: int | None) -> User:
+    """Stores (or clears, with null) the platform one store's sync lands new copies
+    on. A non-null id must resolve to an existing platform row — a stale id is never
+    saved, so a stored id that stops resolving later can only come from the platform
+    being deleted after the fact, which resolve_sync_platform handles by falling
+    back to the store default."""
+    column = SYNC_PLATFORM_COLUMNS[store]
+    if platform_id is not None and db.get(Platform, platform_id) is None:
+        raise ValueError(f"Platform {platform_id} not found")
+    setattr(user, column, platform_id)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def resolve_sync_platform(db: Session, store: str) -> Platform:
+    """The platform a store's sync lands a new copy on: the stored pick when it
+    still resolves to a platform row, else the store default. Only future
+    imports/syncs use it — already-synced copies are never repointed."""
+    user = db.scalars(select(User)).first()
+    stored_id = getattr(user, SYNC_PLATFORM_COLUMNS[store], None) if user is not None else None
+    if stored_id is not None:
+        platform = db.get(Platform, stored_id)
+        if platform is not None:
+            return platform
+    return _default_sync_platform(db, store)
+
+
+def _default_sync_platform(db: Session, store: str) -> Platform:
+    if store == "steam":
+        return platform_repository.get_or_create_by_name(db, "Steam")
+    if store == "gog":
+        # Local import: gog_service owns the slug-first resolution, and it must
+        # stay the single source of truth for the GOG default leg.
+        from app.services import gog_service
+
+        return gog_service._gog_platform(db)
+    if store == "epic":
+        # PC (Microsoft Windows) by default, the same as Steam and GOG Sync.
+        from app.services.steam_service import PC_IGDB_PLATFORM_ID
+
+        return platform_repository.get_or_create_by_igdb(
+            db, igdb_id=PC_IGDB_PLATFORM_ID, name="PC (Microsoft Windows)", slug="win", abbreviation="PC"
+        )
+    raise ValueError(f"Unknown store {store}")

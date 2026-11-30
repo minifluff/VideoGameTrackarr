@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.models.library import LibraryStatus, MediaFormat
 from app.models.steam import SteamWishlistEntry
-from app.repositories import game_repository, library_item_repository, platform_repository, steam_wishlist_repository
-from app.services import library_service
+from app.repositories import game_repository, library_item_repository, steam_wishlist_repository
+from app.services import integrations_service, library_service
 from app.services.exceptions import ConflictError, NotFoundError
 
 
@@ -104,7 +104,9 @@ def unlink_entry(db: Session, steam_app_id: int) -> SteamWishlistEntryWithStatus
 
 
 def _sync_one(db: Session, entry: SteamWishlistEntry) -> None:
-    steam_platform = platform_repository.get_or_create_by_name(db, "Steam")
+    # Wishlist copies land on the platform picked for Steam Sync, same as owned
+    # ones — the dedicated "Steam" platform when none is picked.
+    steam_platform = integrations_service.resolve_sync_platform(db, "steam")
     already_tracked = (
         len(library_item_repository.list_library_items(db, entry.game_id, status=LibraryStatus.WISHLIST)) > 0
     )

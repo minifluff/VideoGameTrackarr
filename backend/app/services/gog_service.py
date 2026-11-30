@@ -13,7 +13,7 @@ from app.models.gog import GogDownload, GogDownloadStatus, GogLibraryEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.models.system import User
 from app.repositories import game_repository, gog_repository, library_item_repository, platform_repository
-from app.services import gog_download_service, library_service
+from app.services import gog_download_service, integrations_service, library_service
 from app.services.exceptions import ConflictError, NotFoundError
 from app.services.gog_client import (
     GogAuthError,
@@ -159,10 +159,11 @@ def _gog_platform(db: Session):
 def _sync_one(db: Session, entry: GogLibraryEntry) -> None:
     gog_item = _find_gog_library_item(db, entry.game_id)
     if gog_item is None:
-        # GOG entries sync to the dedicated gog-galaxy platform — the user can repoint
-        # its platform afterward like any other library item, and _find_gog_library_item
-        # above will keep recognizing it as "the GOG copy" wherever they move it.
-        gog_platform = _gog_platform(db)
+        # New copies land on the platform picked for GOG Sync (or the gog-galaxy
+        # platform when none is picked) — the user can repoint its platform
+        # afterward like any other library item, and _find_gog_library_item above
+        # will keep recognizing it as "the GOG copy" wherever they move it.
+        gog_platform = integrations_service.resolve_sync_platform(db, "gog")
         library_service.add_library_item(
             db,
             entry.game_id,

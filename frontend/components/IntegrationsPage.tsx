@@ -33,6 +33,7 @@ import {
   useGogStatus,
   useIntegrationsStatus,
   useUpdateSteamId,
+  useUpdateSyncPlatform,
 } from "../hooks/useIntegrations";
 import {
   useRetroAchievementsStatus,
@@ -41,6 +42,7 @@ import {
 import { useClearPlayniteCache, usePlayniteConfig, useTestPlayniteConnection, useUpdatePlayniteConfig } from "../hooks/usePlaynite";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import EpicConnectSection from "./EpicConnectSection";
+import SyncPlatformPicker from "./SyncPlatformPicker";
 
 type IntegrationSectionId =
   | "igdb"
@@ -430,7 +432,30 @@ const GogSection = ({
   const { data: gogStatus } = useGogStatus();
   const connectGog = useConnectGog();
   const disconnectGog = useDisconnectGog();
+  const updateSyncPlatform = useUpdateSyncPlatform("gog");
   const [redirectUrl, setRedirectUrl] = useState("");
+  const [syncPlatformId, setSyncPlatformId] = useState<number | null>(null);
+  const [syncPlatformTouched, setSyncPlatformTouched] = useState(false);
+
+  useEffect(() => {
+    // Same `touched` guard as the Steam ID field: don't let a late query
+    // response clobber a pick the user just made.
+    if (!syncPlatformTouched) setSyncPlatformId(status?.gogSyncPlatformId ?? null);
+  }, [status?.gogSyncPlatformId, syncPlatformTouched]);
+
+  const handleSyncPlatformChange = async (platformId: number | null) => {
+    setSyncPlatformId(platformId);
+    setSyncPlatformTouched(true);
+    try {
+      await updateSyncPlatform.mutateAsync(platformId);
+      setSyncPlatformTouched(false);
+      toast.success(t("settings.integrations.syncPlatformSaved"), TOAST_OPTIONS);
+    } catch (error) {
+      console.error("Error saving sync platform:", error);
+      setSyncPlatformId(status?.gogSyncPlatformId ?? null);
+      toast.error(t("settings.integrations.syncPlatformSaveError"), TOAST_OPTIONS);
+    }
+  };
 
   const configured = gogStatus?.configured ?? status?.gogConfigured ?? false;
   const username = gogStatus?.username ?? status?.gogUsername;
@@ -516,6 +541,18 @@ const GogSection = ({
           </Box>
         </Stack>
       )}
+      <Box sx={{ mt: 2, maxWidth: 500 }}>
+        <SyncPlatformPicker
+          label={t("settings.integrations.syncPlatformLabel")}
+          defaultLabel={t("settings.integrations.syncPlatformDefault", { name: "GOG Galaxy" })}
+          value={syncPlatformId}
+          onChange={(platformId) => void handleSyncPlatformChange(platformId)}
+          disabled={updateSyncPlatform.isPending}
+        />
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+          {t("settings.integrations.syncPlatformHelper", { store: "GOG" })}
+        </Typography>
+      </Box>
     </IntegrationSection>
   );
 };
@@ -525,8 +562,11 @@ const IntegrationsPage = () => {
   const navigate = useNavigate();
   const { data: status } = useIntegrationsStatus();
   const updateSteamId = useUpdateSteamId();
+  const updateSyncPlatform = useUpdateSyncPlatform("steam");
   const [steamId, setSteamId] = useState("");
   const [touched, setTouched] = useState(false);
+  const [steamSyncPlatformId, setSteamSyncPlatformId] = useState<number | null>(null);
+  const [steamPlatformTouched, setSteamPlatformTouched] = useState(false);
   // All sections start folded; expand one to see it.
   const [openSections, setOpenSections] = useState<Record<IntegrationSectionId, boolean>>({
     igdb: false,
@@ -548,6 +588,24 @@ const IntegrationsPage = () => {
     // moment it does (a real race: the query is often still loading on first paint).
     if (!touched) setSteamId(status?.steamId64 ?? "");
   }, [status?.steamId64, touched]);
+
+  useEffect(() => {
+    if (!steamPlatformTouched) setSteamSyncPlatformId(status?.steamSyncPlatformId ?? null);
+  }, [status?.steamSyncPlatformId, steamPlatformTouched]);
+
+  const handleSteamSyncPlatformChange = async (platformId: number | null) => {
+    setSteamSyncPlatformId(platformId);
+    setSteamPlatformTouched(true);
+    try {
+      await updateSyncPlatform.mutateAsync(platformId);
+      setSteamPlatformTouched(false);
+      toast.success(t("settings.integrations.syncPlatformSaved"), TOAST_OPTIONS);
+    } catch (error) {
+      console.error("Error saving sync platform:", error);
+      setSteamSyncPlatformId(status?.steamSyncPlatformId ?? null);
+      toast.error(t("settings.integrations.syncPlatformSaveError"), TOAST_OPTIONS);
+    }
+  };
 
   const handleSaveSteamId = async () => {
     try {
@@ -644,6 +702,18 @@ const IntegrationsPage = () => {
               >
                 {t("common.save")}
               </Button>
+            </Box>
+            <Box sx={{ mt: 2, maxWidth: 500 }}>
+              <SyncPlatformPicker
+                label={t("settings.integrations.syncPlatformLabel")}
+                defaultLabel={t("settings.integrations.syncPlatformDefault", { name: "Steam" })}
+                value={steamSyncPlatformId}
+                onChange={(platformId) => void handleSteamSyncPlatformChange(platformId)}
+                disabled={updateSyncPlatform.isPending}
+              />
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                {t("settings.integrations.syncPlatformHelper", { store: "Steam" })}
+              </Typography>
             </Box>
           </IntegrationSection>
 

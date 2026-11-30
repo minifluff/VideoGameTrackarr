@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
@@ -16,10 +16,17 @@ import Typography from "@mui/material/Typography";
 import { Trans, useTranslation } from "react-i18next";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { useConnectEpic, useDisconnectEpic, useEpicStatus } from "../hooks/useIntegrations";
+import {
+  useConnectEpic,
+  useDisconnectEpic,
+  useEpicStatus,
+  useIntegrationsStatus,
+  useUpdateSyncPlatform,
+} from "../hooks/useIntegrations";
 import EpicIcon from "../icons/EpicIcon";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import ConfirmDialog from "./ConfirmDialog";
+import SyncPlatformPicker from "./SyncPlatformPicker";
 
 const POPUP_FEATURES = "popup,width=520,height=760";
 
@@ -36,13 +43,37 @@ const EpicConnectSection = ({ open, onToggle }: { open: boolean; onToggle: () =>
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { data: status } = useEpicStatus();
+  const { data: integrationsStatus } = useIntegrationsStatus();
   const connect = useConnectEpic();
   const disconnect = useDisconnectEpic();
+  const updateSyncPlatform = useUpdateSyncPlatform("epic");
   const popupRef = useRef<Window | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [pasted, setPasted] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [syncPlatformId, setSyncPlatformId] = useState<number | null>(null);
+  const [syncPlatformTouched, setSyncPlatformTouched] = useState(false);
+
+  useEffect(() => {
+    // Same `touched` guard as the Steam ID field on IntegrationsPage: don't let
+    // a late query response clobber a pick the user just made.
+    if (!syncPlatformTouched) setSyncPlatformId(integrationsStatus?.epicSyncPlatformId ?? null);
+  }, [integrationsStatus?.epicSyncPlatformId, syncPlatformTouched]);
+
+  const handleSyncPlatformChange = async (platformId: number | null) => {
+    setSyncPlatformId(platformId);
+    setSyncPlatformTouched(true);
+    try {
+      await updateSyncPlatform.mutateAsync(platformId);
+      setSyncPlatformTouched(false);
+      toast.success(t("settings.integrations.syncPlatformSaved"), TOAST_OPTIONS);
+    } catch (err) {
+      console.error("Error saving sync platform:", err);
+      setSyncPlatformId(integrationsStatus?.epicSyncPlatformId ?? null);
+      toast.error(t("settings.integrations.syncPlatformSaveError"), TOAST_OPTIONS);
+    }
+  };
 
   const handleSignIn = () => {
     if (!status) return;
@@ -223,6 +254,20 @@ const EpicConnectSection = ({ open, onToggle }: { open: boolean; onToggle: () =>
             )}
           </Stack>
         )}
+        <Box sx={{ mt: 2, maxWidth: 500 }}>
+          <SyncPlatformPicker
+            label={t("settings.integrations.syncPlatformLabel")}
+            defaultLabel={t("settings.integrations.syncPlatformDefault", {
+              name: "PC (Microsoft Windows)",
+            })}
+            value={syncPlatformId}
+            onChange={(platformId) => void handleSyncPlatformChange(platformId)}
+            disabled={updateSyncPlatform.isPending}
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+            {t("settings.integrations.syncPlatformHelper", { store: "Epic" })}
+          </Typography>
+        </Box>
       </Collapse>
 
       <ConfirmDialog

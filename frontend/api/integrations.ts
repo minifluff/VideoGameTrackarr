@@ -5,10 +5,13 @@ export interface IntegrationsStatus {
   igdbConfigured: boolean;
   steamApiKeyConfigured: boolean;
   steamId64: string | null;
+  steamSyncPlatformId: number | null;
   gogConfigured: boolean;
   gogUsername: string | null;
+  gogSyncPlatformId: number | null;
   epicConnected: boolean;
   epicDisplayName: string | null;
+  epicSyncPlatformId: number | null;
   itadConfigured: boolean;
   itadCountry: string;
   platpricesConfigured: boolean;
@@ -27,6 +30,17 @@ export async function updateSteamId(steamId64: string | null): Promise<Integrati
   const response = await apiClient.put<IntegrationsStatus>("/api/integrations/steam", {
     steamId64,
   });
+  return response.data;
+}
+
+export async function updateSyncPlatform(
+  store: "steam" | "gog" | "epic",
+  platformId: number | null
+): Promise<IntegrationsStatus> {
+  const response = await apiClient.put<IntegrationsStatus>(
+    `/api/integrations/${store}/sync-platform`,
+    { platformId }
+  );
   return response.data;
 }
 

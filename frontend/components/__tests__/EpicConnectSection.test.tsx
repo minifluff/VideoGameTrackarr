@@ -1,15 +1,27 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { AxiosError, AxiosHeaders } from "axios";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "react-toastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EpicStatus } from "../../api/integrations";
+import type { PlatformResponse } from "../../api/types";
 import { createM3Theme } from "../../theme/createM3Theme";
 import EpicConnectSection from "../EpicConnectSection";
 
 vi.mock("react-toastify", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
+}));
+
+const platforms = [
+  { id: 1, name: "Steam" },
+  { id: 2, name: "PC (Microsoft Windows)" },
+  { id: 3, name: "GOG Galaxy" },
+] as unknown as PlatformResponse[];
+
+vi.mock("../../hooks/usePlatforms", () => ({
+  usePlatforms: () => ({ data: platforms }),
 }));
 
 const LOGIN_URL = "https://www.epicgames.com/id/login?redirectUrl=x";
@@ -18,12 +30,27 @@ const PAGE =
 const PASTE_LABEL = "What the Epic page showed";
 
 let status: EpicStatus = { connected: false, displayName: null, loginUrl: LOGIN_URL };
+let integrationsStatus = {
+  igdbConfigured: false,
+  steamApiKeyConfigured: false,
+  steamId64: null,
+  steamSyncPlatformId: null,
+  gogConfigured: false,
+  gogUsername: null,
+  gogSyncPlatformId: null,
+  epicConnected: false,
+  epicDisplayName: null,
+  epicSyncPlatformId: null as number | null,
+};
 const connect = vi.fn();
 const disconnect = vi.fn();
+const saveSyncPlatform = vi.fn();
 vi.mock("../../hooks/useIntegrations", () => ({
   useEpicStatus: () => ({ data: status }),
   useConnectEpic: () => ({ mutateAsync: connect, isPending: false }),
   useDisconnectEpic: () => ({ mutateAsync: disconnect, isPending: false }),
+  useIntegrationsStatus: () => ({ data: integrationsStatus }),
+  useUpdateSyncPlatform: () => ({ mutateAsync: saveSyncPlatform, isPending: false }),
 }));
 
 function renderSection() {
@@ -42,6 +69,18 @@ describe("EpicConnectSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     status = { connected: false, displayName: null, loginUrl: LOGIN_URL };
+    integrationsStatus = {
+      igdbConfigured: false,
+      steamApiKeyConfigured: false,
+      steamId64: null,
+      steamSyncPlatformId: null,
+      gogConfigured: false,
+      gogUsername: null,
+      gogSyncPlatformId: null,
+      epicConnected: false,
+      epicDisplayName: null,
+      epicSyncPlatformId: null,
+    };
     vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
   });
 
@@ -114,5 +153,38 @@ describe("EpicConnectSection", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Disconnect" }).at(-1)!);
 
     await waitFor(() => expect(disconnect).toHaveBeenCalled());
+  });
+
+  it("shows the stored sync platform and saves the new id on change", async () => {
+    const user = userEvent.setup();
+    status = { connected: true, displayName: "Jill", loginUrl: LOGIN_URL };
+    integrationsStatus = { ...integrationsStatus, epicConnected: true, epicSyncPlatformId: 2 };
+    renderSection();
+
+    expect(
+      screen.getByRole("combobox", { name: "Platform for imported games" })
+    ).toHaveTextContent("PC (Microsoft Windows)");
+    expect(
+      screen.getByText("New games imported or synced from Epic land on this platform.")
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Platform for imported games" }));
+    await user.click(await screen.findByRole("option", { name: "Steam" }));
+
+    expect(saveSyncPlatform).toHaveBeenCalledWith(1);
+  });
+
+  it("saves null when the Default option is picked", async () => {
+    const user = userEvent.setup();
+    status = { connected: true, displayName: "Jill", loginUrl: LOGIN_URL };
+    integrationsStatus = { ...integrationsStatus, epicConnected: true, epicSyncPlatformId: 2 };
+    renderSection();
+
+    await user.click(screen.getByRole("combobox", { name: "Platform for imported games" }));
+    await user.click(
+      await screen.findByRole("option", { name: "Default (PC (Microsoft Windows))" })
+    );
+
+    expect(saveSyncPlatform).toHaveBeenCalledWith(null);
   });
 });

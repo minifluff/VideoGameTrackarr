@@ -41,6 +41,7 @@ import {
   unlinkSteamEntry,
   unlinkSteamWishlistEntry,
   updateSteamId,
+  updateSyncPlatform,
   uploadGogInstaller,
 } from "../api/integrations";
 import type { EpicStatus, GogInstallers } from "../api/integrations";
@@ -53,6 +54,14 @@ export function useUpdateSteamId() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: updateSteamId,
+    onSuccess: (status) => queryClient.setQueryData(["integrations-status"], status),
+  });
+}
+
+export function useUpdateSyncPlatform(store: "steam" | "gog" | "epic") {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (platformId: number | null) => updateSyncPlatform(store, platformId),
     onSuccess: (status) => queryClient.setQueryData(["integrations-status"], status),
   });
 }

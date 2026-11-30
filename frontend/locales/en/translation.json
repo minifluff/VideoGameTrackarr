@@ -707,7 +707,12 @@
       "retroachievementsApiKeyPlaceholder": "Paste your Web API key",
       "retroachievementsApiKeySet": "API key is set (leave blank to keep it)",
       "retroachievementsSaved": "RetroAchievements settings saved.",
-      "retroachievementsSaveError": "Could not save RetroAchievements settings. Please try again."
+      "retroachievementsSaveError": "Could not save RetroAchievements settings. Please try again.",
+      "syncPlatformLabel": "Platform for imported games",
+      "syncPlatformHelper": "New games imported or synced from {{store}} land on this platform.",
+      "syncPlatformDefault": "Default ({{name}})",
+      "syncPlatformSaved": "Sync platform saved.",
+      "syncPlatformSaveError": "Couldn't save the sync platform."
     },
     "localPlayerCounts": {
       "description": "Where the Players filter's local player count comes from: the one you set on a game's page first, then IGDB's, then one filled in below from PCGamingWiki (PC games) or the Steam store (games matched to Steam). A resync never changes the ones you set; a filled-in one goes once IGDB has a count of its own.",
