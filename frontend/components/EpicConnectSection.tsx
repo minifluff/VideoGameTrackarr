@@ -7,6 +7,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import Collapse from "@mui/material/Collapse";
+import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
@@ -25,6 +26,7 @@ import {
 import EpicIcon from "../icons/EpicIcon";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import ConfirmDialog from "./ConfirmDialog";
+import IntegrationImportJobCard from "./IntegrationImportJobCard";
 import SyncPlatformPicker from "./SyncPlatformPicker";
 
 const POPUP_FEATURES = "popup,width=520,height=760";
@@ -261,6 +263,8 @@ const EpicConnectSection = ({ open, onToggle }: { open: boolean; onToggle: () =>
             {t("settings.integrations.syncPlatformHelper", { store: "Epic" })}
           </Typography>
         </Box>
+        <Divider sx={{ my: 3 }} />
+        <IntegrationImportJobCard jobId="epic_import" />
       </Collapse>
 
       <ConfirmDialog

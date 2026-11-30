@@ -1,9 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlatformResponse } from "../../api/types";
+import type { JobSummary, PlatformResponse } from "../../api/types";
 import { createM3Theme } from "../../theme/createM3Theme";
 import IntegrationsPage from "../IntegrationsPage";
 
@@ -75,6 +75,41 @@ vi.mock("../../hooks/usePlaynite", () => ({
   useClearPlayniteCache: () => idleMutation(),
 }));
 
+// The Steam/GOG/Epic sections render their import job's JobCard, which reads
+// the jobs list and runs jobs through these hooks (same mocks as JobsSection).
+let jobsList: JobSummary[] = [];
+vi.mock("../../hooks/useJobs", () => ({
+  useJobsList: () => ({ data: jobsList }),
+  useRunJob: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAcknowledgeJobStatus: () => ({ mutateAsync: vi.fn() }),
+  useUpdateJobSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+function idleJob(id: string): JobSummary {
+  return {
+    id,
+    run: {
+      status: "idle",
+      startedAt: null,
+      finishedAt: null,
+      result: null,
+      error: null,
+      progress: null,
+    },
+    schedule: { enabled: false, cronExpression: null, nextRunAt: null, timezone: null },
+  };
+}
+
+function renderPage() {
+  return render(
+    <ThemeProvider theme={createM3Theme("light", "normal")}>
+      <MemoryRouter>
+        <IntegrationsPage />
+      </MemoryRouter>
+    </ThemeProvider>
+  );
+}
+
 describe("IntegrationsPage Steam sync platform picker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -105,4 +140,69 @@ describe("IntegrationsPage Steam sync platform picker", () => {
     expect(saveSyncPlatform).toHaveBeenCalledWith(1);
     expect(saveSteamId).not.toHaveBeenCalled();
   }, 20000);
+});
+
+describe("IntegrationsPage import job cards", () => {
+  beforeEach(() => {
+    jobsList = [idleJob("steam_import"), idleJob("gog_import"), idleJob("epic_import")];
+  });
+
+  it("renders the Steam import job card in the Steam section with its status and Run button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    // Sections start folded; the Steam section is the second expand button.
+    // Collapse keeps its children mounted while closed, so the card is in the
+    // document before expanding — just not visible.
+    expect(screen.getByText("Steam import")).toBeInTheDocument();
+    expect(screen.getByText("Steam import")).not.toBeVisible();
+
+    await user.click(screen.getAllByRole("button", { name: "Expand" })[1]);
+
+    await waitFor(() => expect(screen.getByText("Steam import")).toBeVisible());
+    expect(
+      screen.getByText(/Fetches your Steam library and matches it to your catalog/),
+    ).toBeVisible();
+    // All three import cards stay mounted (Collapse never unmounts), so there
+    // is one Run button per card in section order — only Steam's is visible.
+    // (ByText, unlike ByRole, also finds elements inside a hidden Collapse.)
+    const runButtons = screen.getAllByText("Run now");
+    expect(runButtons).toHaveLength(3);
+    expect(runButtons[0]).toBeVisible();
+    expect(runButtons[1]).not.toBeVisible();
+    expect(runButtons[2]).not.toBeVisible();
+    expect(screen.getAllByText("Idle")).toHaveLength(3);
+  }, 20000);
+
+  it("renders the GOG import job card in the GOG section with its status and Run button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    // Sections start folded; the GOG section is the third expand button.
+    await user.click(screen.getAllByRole("button", { name: "Expand" })[2]);
+
+    await waitFor(() => expect(screen.getByText("GOG Import")).toBeVisible());
+    expect(
+      screen.getByText(/Fetches your GOG library and matches it to your catalog/),
+    ).toBeVisible();
+    // All three import cards stay mounted (Collapse never unmounts), so there
+    // is one Run button per card in section order — only GOG's is visible.
+    // (ByText, unlike ByRole, also finds elements inside a hidden Collapse.)
+    const runButtons = screen.getAllByText("Run now");
+    expect(runButtons).toHaveLength(3);
+    expect(runButtons[0]).not.toBeVisible();
+    expect(runButtons[1]).toBeVisible();
+    expect(runButtons[2]).not.toBeVisible();
+    expect(screen.getAllByText("Idle")).toHaveLength(3);
+  }, 20000);
+
+  it("renders no import job card when the job is absent from the list", () => {
+    jobsList = [];
+    renderPage();
+
+    expect(screen.queryByText("Steam import")).not.toBeInTheDocument();
+    expect(screen.queryByText("GOG Import")).not.toBeInTheDocument();
+    expect(screen.queryByText("Epic Games Store import")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run now" })).not.toBeInTheDocument();
+  });
 });

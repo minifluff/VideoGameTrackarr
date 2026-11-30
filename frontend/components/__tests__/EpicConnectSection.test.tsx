@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { toast } from "react-toastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EpicStatus } from "../../api/integrations";
-import type { PlatformResponse } from "../../api/types";
+import type { JobSummary, PlatformResponse } from "../../api/types";
 import { createM3Theme } from "../../theme/createM3Theme";
 import EpicConnectSection from "../EpicConnectSection";
 
@@ -53,11 +53,36 @@ vi.mock("../../hooks/useIntegrations", () => ({
   useUpdateSyncPlatform: () => ({ mutateAsync: saveSyncPlatform, isPending: false }),
 }));
 
-function renderSection() {
+// The section renders its epic_import job's JobCard, which reads the jobs
+// list and runs jobs through these hooks (same mocks as JobsSection).
+let jobsList: JobSummary[] = [];
+vi.mock("../../hooks/useJobs", () => ({
+  useJobsList: () => ({ data: jobsList }),
+  useRunJob: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAcknowledgeJobStatus: () => ({ mutateAsync: vi.fn() }),
+  useUpdateJobSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+function idleJob(id: string): JobSummary {
+  return {
+    id,
+    run: {
+      status: "idle",
+      startedAt: null,
+      finishedAt: null,
+      result: null,
+      error: null,
+      progress: null,
+    },
+    schedule: { enabled: false, cronExpression: null, nextRunAt: null, timezone: null },
+  };
+}
+
+function renderSection(open = true) {
   return render(
     <ThemeProvider theme={createM3Theme("light", "normal")}>
       <MemoryRouter>
-        <EpicConnectSection open onToggle={() => {}} />
+        <EpicConnectSection open={open} onToggle={() => {}} />
       </MemoryRouter>
     </ThemeProvider>
   );
@@ -68,6 +93,7 @@ describe("EpicConnectSection", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    jobsList = [idleJob("epic_import")];
     status = { connected: false, displayName: null, loginUrl: LOGIN_URL };
     integrationsStatus = {
       igdbConfigured: false,
@@ -186,5 +212,35 @@ describe("EpicConnectSection", () => {
     );
 
     expect(saveSyncPlatform).toHaveBeenCalledWith(null);
+  });
+
+  it("renders the Epic import job card in the section body with its status and Run button", () => {
+    renderSection();
+
+    expect(screen.getByText("Epic Games Store import")).toBeVisible();
+    expect(
+      screen.getByText(/Fetches your Epic Games Store library and matches it to your catalog/),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Run now" })).toBeVisible();
+    expect(screen.getByText("Idle")).toBeVisible();
+  });
+
+  it("keeps the Epic import job card mounted but hidden while the section is folded", () => {
+    renderSection(false);
+
+    // MUI Collapse keeps its children mounted while closed — the card is in
+    // the document, just not visible, so assert visibility, not absence.
+    // (ByText, unlike ByRole, also finds elements inside a hidden Collapse.)
+    expect(screen.getByText("Epic Games Store import")).toBeInTheDocument();
+    expect(screen.getByText("Epic Games Store import")).not.toBeVisible();
+    expect(screen.getByText("Run now")).not.toBeVisible();
+  });
+
+  it("renders no import job card when the job is absent from the list", () => {
+    jobsList = [];
+    renderSection();
+
+    expect(screen.queryByText("Epic Games Store import")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run now" })).not.toBeInTheDocument();
   });
 });

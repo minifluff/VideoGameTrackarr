@@ -42,6 +42,7 @@ import {
 import { useClearPlayniteCache, usePlayniteConfig, useTestPlayniteConnection, useUpdatePlayniteConfig } from "../hooks/usePlaynite";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import EpicConnectSection from "./EpicConnectSection";
+import IntegrationImportJobCard from "./IntegrationImportJobCard";
 import SyncPlatformPicker from "./SyncPlatformPicker";
 
 type IntegrationSectionId =
@@ -553,6 +554,8 @@ const GogSection = ({
           {t("settings.integrations.syncPlatformHelper", { store: "GOG" })}
         </Typography>
       </Box>
+      <Divider sx={{ my: 3 }} />
+      <IntegrationImportJobCard jobId="gog_import" />
     </IntegrationSection>
   );
 };
@@ -715,6 +718,8 @@ const IntegrationsPage = () => {
                 {t("settings.integrations.syncPlatformHelper", { store: "Steam" })}
               </Typography>
             </Box>
+            <Divider sx={{ my: 3 }} />
+            <IntegrationImportJobCard jobId="steam_import" />
           </IntegrationSection>
 
           <Divider sx={{ my: 3 }} />

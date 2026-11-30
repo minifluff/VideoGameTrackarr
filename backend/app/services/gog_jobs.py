@@ -219,7 +219,7 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
         await igdb_client.aclose()
 
 
-DEFINITION_GOG_IMPORT = JobDefinition(id=JOB_GOG_IMPORT, run=run)
+DEFINITION_GOG_IMPORT = JobDefinition(id=JOB_GOG_IMPORT, run=run, listed=False)
 
 
 def ensure_download_job_running(db: Session, session_factory: Callable[[], Session]) -> None:

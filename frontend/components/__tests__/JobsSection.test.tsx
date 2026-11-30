@@ -32,36 +32,47 @@ function idleJob(id: string): JobSummary {
 
 describe("JobsSection GOG job labels", () => {
   it("shows display names for the GOG jobs instead of their raw ids", () => {
-    jobsList = [idleJob("gog_import"), idleJob("gog_download")];
+    jobsList = [idleJob("gog_download")];
 
     render(<JobsSection />);
 
-    expect(screen.getByText("GOG Import")).toBeInTheDocument();
     expect(screen.getByText("GOG Download")).toBeInTheDocument();
-    expect(screen.queryByText("gog_import")).not.toBeInTheDocument();
     expect(screen.queryByText("gog_download")).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/Fetches your GOG library and matches it to your catalog/),
-    ).toBeInTheDocument();
     expect(
       screen.getByText(/Downloads queued GOG installer files to this server/),
     ).toBeInTheDocument();
   });
 });
 
-describe("JobsSection Epic and player-count job labels", () => {
-  it("shows display names for the Epic import and the player-count fill instead of their raw ids", () => {
-    jobsList = [idleJob("epic_import"), idleJob("players_fill")];
+describe("JobsSection import jobs live on Integrations now", () => {
+  it("does not render the Steam, GOG or Epic import cards — they moved to their Integrations sections", () => {
+    // The list as the backend now returns it: the three import jobs are
+    // listed=False, so the Jobs page never sees them.
+    jobsList = [
+      idleJob("resync_all"),
+      idleJob("gog_download"),
+      idleJob("players_fill"),
+      idleJob("itad_refresh"),
+    ];
 
     render(<JobsSection />);
 
-    expect(screen.getByText("Epic Games Store import")).toBeInTheDocument();
+    expect(screen.queryByText("Steam import")).not.toBeInTheDocument();
+    expect(screen.queryByText("GOG Import")).not.toBeInTheDocument();
+    expect(screen.queryByText("Epic Games Store import")).not.toBeInTheDocument();
+    expect(screen.getByText("GOG Download")).toBeInTheDocument();
     expect(screen.getByText("Fill in player counts")).toBeInTheDocument();
-    expect(screen.queryByText("epic_import")).not.toBeInTheDocument();
+  });
+});
+
+describe("JobsSection Epic and player-count job labels", () => {
+  it("shows display names for the player-count fill instead of its raw id", () => {
+    jobsList = [idleJob("players_fill")];
+
+    render(<JobsSection />);
+
+    expect(screen.getByText("Fill in player counts")).toBeInTheDocument();
     expect(screen.queryByText("players_fill")).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/Fetches your Epic Games Store library and matches it to your catalog/),
-    ).toBeInTheDocument();
     expect(screen.getByText(/Looks up a local player count on PCGamingWiki/)).toBeInTheDocument();
   });
 });

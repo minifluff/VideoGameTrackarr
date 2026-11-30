@@ -83,6 +83,16 @@ async def _cache_and_match(
                 name=game.name,
                 cover_url=game.cover_url,
             )
+            # Re-resolve the landing platform from this run's tags: a mobile-only or
+            # Mac-only title lands on its platform, a title whose tags now say
+            # Windows goes back to the picked/default platform (stored platform
+            # cleared), and a run with no usable tags leaves the stored platform
+            # alone — a flaky catalog response must not erase a decision.
+            platform = epic_service.resolve_tag_platform(db, game.platform_tags)
+            if platform is not None:
+                epic_repository.set_platform_id(db, entry, platform.id)
+            elif epic_service.tags_include_windows(game.platform_tags):
+                epic_repository.set_platform_id(db, entry, None)
             db.commit()
             if entry.game_id is None and not entry.dismissed:
                 to_match.append(game)
@@ -174,4 +184,4 @@ async def _local_game_id(db: Session, igdb_client: IGDBClient, igdb_id: int) -> 
     return game.id
 
 
-DEFINITION_EPIC_IMPORT = JobDefinition(id=JOB_EPIC_IMPORT, run=run)
+DEFINITION_EPIC_IMPORT = JobDefinition(id=JOB_EPIC_IMPORT, run=run, listed=False)

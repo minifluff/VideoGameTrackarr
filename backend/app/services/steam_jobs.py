@@ -348,4 +348,4 @@ async def _import_wishlist(
     }
 
 
-DEFINITION_STEAM_IMPORT = JobDefinition(id=JOB_STEAM_IMPORT, run=run)
+DEFINITION_STEAM_IMPORT = JobDefinition(id=JOB_STEAM_IMPORT, run=run, listed=False)
