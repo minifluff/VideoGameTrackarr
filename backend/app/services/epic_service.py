@@ -5,10 +5,11 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.security import decrypt_smb_password, encrypt_smb_password
+from app.models.catalog import Platform
 from app.models.epic import EpicLibraryEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.models.system import User
-from app.repositories import epic_repository, game_repository, library_item_repository
+from app.repositories import epic_repository, game_repository, library_item_repository, platform_repository
 from app.services import integrations_service, library_service
 from app.services.epic_client import (
     EPIC_LOGIN_URL,
@@ -36,6 +37,59 @@ class EpicEntryStatus(enum.StrEnum):
 class EpicEntryWithStatus:
     entry: EpicLibraryEntry
     status: EpicEntryStatus
+
+
+# IGDB's platform ids for the platforms Epic's catalog tags can name. Windows is 6
+# (PC_IGDB_PLATFORM_ID in steam_service.py, used for the Epic default); Mac, Android
+# and iOS use the same well-known IGDB ids. Verified against the tree: no in-tree
+# reference contradicts them, the ITAD eligible slugs confirm "mac"/"android" as
+# IGDB slugs, and game_service passes IGDB's own platform ids straight through
+# get_or_create_by_igdb — so these only ever have to match IGDB's catalog, and a
+# row IGDB itself already created (by id, or by bare slug) is reused, never duplicated.
+_MAC_IGDB_PLATFORM_ID = 14
+_ANDROID_IGDB_PLATFORM_ID = 34
+_IOS_IGDB_PLATFORM_ID = 39
+
+# Epic's platformTag values, lowercased: "macOS" is accepted as a Mac alias alongside
+# "Mac" because the store names the platform both ways.
+_MAC_TAGS = frozenset({"mac", "macos"})
+
+
+def resolve_tag_platform(db: Session, platform_tags: list[str]) -> Platform | None:
+    """The platform Epic's catalog tags move this title to, or None when the tags leave
+    it on the picked/default platform: Windows present — a title released for both PC
+    and mobile is a PC game in this library — or no usable tags at all. Only a
+    mobile-only or Mac-only title moves, Android before iOS before Mac."""
+    tags = {tag.strip().lower() for tag in platform_tags or [] if isinstance(tag, str)}
+    if not tags or "windows" in tags:
+        return None
+    if "android" in tags:
+        return platform_repository.get_or_create_by_igdb(
+            db, igdb_id=_ANDROID_IGDB_PLATFORM_ID, name="Android", slug="android", abbreviation="Android"
+        )
+    if "ios" in tags:
+        return platform_repository.get_or_create_by_igdb(
+            db, igdb_id=_IOS_IGDB_PLATFORM_ID, name="iOS", slug="ios", abbreviation="iOS"
+        )
+    if tags & _MAC_TAGS:
+        return platform_repository.get_or_create_by_igdb(
+            db, igdb_id=_MAC_IGDB_PLATFORM_ID, name="Mac", slug="mac", abbreviation="Mac"
+        )
+    return None
+
+
+def tags_include_windows(platform_tags: list[str]) -> bool:
+    """Whether the tags name Windows. The import re-resolves the entry's platform on
+    every run, and a title whose tags now say Windows goes back to the picked/default
+    platform (stored platform cleared) instead of keeping a stale mobile/Mac row."""
+    return any(isinstance(tag, str) and tag.strip().lower() == "windows" for tag in platform_tags or [])
+
+
+def effective_platform(db: Session, entry: EpicLibraryEntry) -> Platform:
+    """The platform an entry's copy will land on when synced: the platform the catalog
+    tags decided, when one is stored (and the row still exists), else the platform
+    picked for Epic Store Sync — PC (Microsoft Windows) when none is picked."""
+    return entry.platform or integrations_service.resolve_sync_platform(db, "epic")
 
 
 def list_entries(db: Session) -> list[EpicEntryWithStatus]:
@@ -137,13 +191,15 @@ def _find_epic_library_item(db: Session, game_id: int) -> LibraryItem | None:
 
 def _sync_one(db: Session, entry: EpicLibraryEntry) -> None:
     if _find_epic_library_item(db, entry.game_id) is None:
-        # New copies land on the platform picked for Epic Store Sync — PC
+        # New copies land on the platform the entry's catalog tags decided (mobile/
+        # Mac-only titles), else the platform picked for Epic Store Sync — PC
         # (Microsoft Windows) when none is picked; the user can repoint it.
-        pc_platform = integrations_service.resolve_sync_platform(db, "epic")
+        # Already-synced copies are never repointed.
+        platform = effective_platform(db, entry)
         library_service.add_library_item(
             db,
             entry.game_id,
-            platform_id=pc_platform.id,
+            platform_id=platform.id,
             status=LibraryStatus.OWNED,
             format=MediaFormat.DIGITAL,
             digital_storefront=EPIC_STOREFRONT,

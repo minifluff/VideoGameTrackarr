@@ -317,7 +317,7 @@ def disconnect_epic(
 
 @router.get("/api/integrations/epic/entries", response_model=list[EpicEntryResponse])
 def get_epic_entries(db: Session = Depends(get_db)) -> list[EpicEntryResponse]:
-    return [_epic_entry_response(item) for item in epic_service.list_entries(db)]
+    return [_epic_entry_response(db, item) for item in epic_service.list_entries(db)]
 
 
 @router.post("/api/integrations/epic/sync", response_model=EpicSyncResultResponse)
@@ -335,24 +335,24 @@ def ignore_epic_entries(payload: SyncEpicEntriesRequest, db: Session = Depends(g
 
 @router.post("/api/integrations/epic/{catalog_item_id}/ignore", response_model=EpicEntryResponse)
 def ignore_epic_entry(catalog_item_id: str, db: Session = Depends(get_db)) -> EpicEntryResponse:
-    return _epic_entry_response(epic_service.ignore_entry(db, catalog_item_id))
+    return _epic_entry_response(db, epic_service.ignore_entry(db, catalog_item_id))
 
 
 @router.post("/api/integrations/epic/{catalog_item_id}/unignore", response_model=EpicEntryResponse)
 def unignore_epic_entry(catalog_item_id: str, db: Session = Depends(get_db)) -> EpicEntryResponse:
-    return _epic_entry_response(epic_service.unignore_entry(db, catalog_item_id))
+    return _epic_entry_response(db, epic_service.unignore_entry(db, catalog_item_id))
 
 
 @router.post("/api/integrations/epic/{catalog_item_id}/relink", response_model=EpicEntryResponse)
 def relink_epic_entry(
     catalog_item_id: str, payload: RelinkSteamEntryRequest, db: Session = Depends(get_db)
 ) -> EpicEntryResponse:
-    return _epic_entry_response(epic_service.relink_entry(db, catalog_item_id, payload.game_id))
+    return _epic_entry_response(db, epic_service.relink_entry(db, catalog_item_id, payload.game_id))
 
 
 @router.post("/api/integrations/epic/{catalog_item_id}/unlink", response_model=EpicEntryResponse)
 def unlink_epic_entry(catalog_item_id: str, db: Session = Depends(get_db)) -> EpicEntryResponse:
-    return _epic_entry_response(epic_service.unlink_entry(db, catalog_item_id))
+    return _epic_entry_response(db, epic_service.unlink_entry(db, catalog_item_id))
 
 
 @router.get("/api/integrations/epic/{catalog_item_id}/store-details", response_model=GogStoreDetailsResponse)
@@ -499,7 +499,7 @@ def download_gog_installer_file_by_token(
     return FileResponse(path, media_type="application/octet-stream", filename=path.name)
 
 
-def _epic_entry_response(item: epic_service.EpicEntryWithStatus) -> EpicEntryResponse:
+def _epic_entry_response(db: Session, item: epic_service.EpicEntryWithStatus) -> EpicEntryResponse:
     entry = item.entry
     game = entry.game
     return EpicEntryResponse(
@@ -511,6 +511,9 @@ def _epic_entry_response(item: epic_service.EpicEntryWithStatus) -> EpicEntryRes
         game_slug=game.slug if game else None,
         game_cover_url=game.cover_url if game else None,
         epic_cover_url=entry.epic_cover_url,
+        # Always the platform the row will land on: the stored tag-decided platform,
+        # else the platform picked for Epic Store Sync, resolved server-side.
+        platform_name=epic_service.effective_platform(db, entry).name,
     )
 
 

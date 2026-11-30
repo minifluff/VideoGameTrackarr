@@ -169,6 +169,9 @@ class EpicEntryResponse(CamelModel):
     game_cover_url: str | None
     # The catalog's box art, shown until the entry is matched.
     epic_cover_url: str | None
+    # The platform the row will land on when synced: the platform the catalog tags
+    # decided, else the platform picked for Epic Store Sync.
+    platform_name: str | None
 
 
 class SyncEpicEntriesRequest(CamelModel):

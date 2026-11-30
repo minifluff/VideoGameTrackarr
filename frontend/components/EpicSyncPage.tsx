@@ -374,7 +374,12 @@ const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
           )}
         </TableCell>
         <TableCell>
-          <Chip size="small" color={chip.color} label={t(chip.labelKey)} />
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+            <Chip size="small" color={chip.color} label={t(chip.labelKey)} />
+            {entry.platformName !== null && (
+              <Chip size="small" variant="outlined" label={entry.platformName} />
+            )}
+          </Stack>
         </TableCell>
         <TableCell align="right">{renderActions(entry)}</TableCell>
       </TableRow>

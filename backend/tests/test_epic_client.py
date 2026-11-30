@@ -131,6 +131,76 @@ async def test_owned_games_walks_the_library_and_keeps_only_base_games():
 
 
 @respx.mock
+async def test_owned_games_carry_platform_tags_from_release_info():
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {"namespace": "ns1", "catalogItemId": item_id}
+                    for item_id in (
+                        "win-game",
+                        "android-game",
+                        "multi-game",
+                        "no-info",
+                        "empty-info",
+                        "bad-info",
+                        "weird-info",
+                    )
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "win-game": {
+                    "title": "Windows Game",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Windows"}],
+                },
+                "android-game": {
+                    "title": "Android Game",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Android"}],
+                },
+                "multi-game": {
+                    "title": "Multi Game",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Windows"}, {"platformTag": "Android"}],
+                },
+                "no-info": {"title": "No Info", "categories": [{"path": "games"}]},
+                "empty-info": {"title": "Empty Info", "categories": [{"path": "games"}], "releaseInfo": []},
+                # A string instead of a list must not break the import.
+                "bad-info": {"title": "Bad Info", "categories": [{"path": "games"}], "releaseInfo": "Windows"},
+                # Non-dict entries, non-string tags and blank tags are skipped; a
+                # tag with surrounding whitespace is kept, stripped.
+                "weird-info": {
+                    "title": "Weird Info",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": 42}, {"nope": 1}, "junk", {"platformTag": "  iOS  "}],
+                },
+            },
+        )
+    )
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert {game.catalog_item_id: game.platform_tags for game in games} == {
+        "win-game": ["Windows"],
+        "android-game": ["Android"],
+        "multi-game": ["Windows", "Android"],
+        "no-info": [],
+        "empty-info": [],
+        "bad-info": [],
+        "weird-info": ["iOS"],
+    }
+
+
+@respx.mock
 async def test_a_rejected_library_call_is_an_auth_error():
     respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
     respx.get(EPIC_LIBRARY_URL).mock(return_value=httpx.Response(401))

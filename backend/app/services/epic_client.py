@@ -1,7 +1,7 @@
 import asyncio
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
@@ -74,6 +74,10 @@ class EpicOwnedGame:
     product_id: str | None
     name: str
     cover_url: str | None
+    # The catalog item's releaseInfo platformTag values ("Windows", "Mac", "Android",
+    # "iOS", ...): which platforms this title is released on. Empty when the catalog
+    # didn't say — the service layer falls back to the picked/default platform then.
+    platform_tags: list[str] = field(default_factory=list)
 
     def lookup_ids(self) -> list[str]:
         """Every id IGDB may file this game under as an Epic Games Store external game."""
@@ -221,6 +225,7 @@ class EpicClient:
                                 product_id=_str_or_none(items.get(item_id)),
                                 name=str(item.get("title") or item_id),
                                 cover_url=_cover_url(item),
+                                platform_tags=_platform_tags(item),
                             )
                         )
         return games
@@ -253,6 +258,25 @@ def _is_base_game(item: dict) -> bool:
 def _cover_url(item: dict) -> str | None:
     images = {image.get("type"): image.get("url") for image in item.get("keyImages") or [] if isinstance(image, dict)}
     return next((str(images[kind]) for kind in _COVER_IMAGE_TYPES if images.get(kind)), None)
+
+
+def _platform_tags(item: dict) -> list[str]:
+    """The platformTag values from the catalog item's releaseInfo list: which platforms
+    this title is released on. The public catalog fetch needs a sign-in, so the shape
+    can't be probed from the sandbox — every level is guarded, and a malformed item
+    yields no tags (the service layer falls back to the picked/default platform)
+    instead of breaking the import."""
+    release_info = item.get("releaseInfo")
+    if not isinstance(release_info, list):
+        return []
+    tags: list[str] = []
+    for release in release_info:
+        if not isinstance(release, dict):
+            continue
+        tag = release.get("platformTag")
+        if isinstance(tag, str) and tag.strip():
+            tags.append(tag.strip())
+    return tags
 
 
 def _str_or_none(value: object) -> str | None:

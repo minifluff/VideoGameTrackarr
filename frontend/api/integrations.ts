@@ -411,6 +411,10 @@ export interface EpicEntry {
   gameCoverUrl: string | null;
   // The catalog's box art, shown until the entry is matched.
   epicCoverUrl: string | null;
+  // The platform the entry will land on: the stored platform's name when the
+  // entry has one, else the resolved picked/default platform name. Always
+  // populated by the server — the frontend never computes a default.
+  platformName: string | null;
 }
 
 export interface EpicSyncResult {

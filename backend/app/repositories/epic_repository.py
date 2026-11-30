@@ -42,6 +42,14 @@ def set_game_id(db: Session, entry: EpicLibraryEntry, game_id: int | None) -> Ep
     return entry
 
 
+def set_platform_id(db: Session, entry: EpicLibraryEntry, platform_id: int | None) -> EpicLibraryEntry:
+    """The platform the catalog tags decided for this entry (None = the tags didn't
+    decide, so the picked/default Epic sync platform governs at sync time)."""
+    entry.platform_id = platform_id
+    db.flush()
+    return entry
+
+
 def set_ignored(db: Session, entry: EpicLibraryEntry, ignored: bool) -> EpicLibraryEntry:
     entry.dismissed = ignored
     db.flush()
@@ -51,5 +59,9 @@ def set_ignored(db: Session, entry: EpicLibraryEntry, ignored: bool) -> EpicLibr
 def list_all_entries(db: Session) -> list[EpicLibraryEntry]:
     """Every cached Epic entry, matched or not, ignored or not — the Epic Store Sync page shows
     the full picture, like GOG Sync. Status is computed by the service layer."""
-    stmt = select(EpicLibraryEntry).options(joinedload(EpicLibraryEntry.game)).order_by(EpicLibraryEntry.epic_name)
+    stmt = (
+        select(EpicLibraryEntry)
+        .options(joinedload(EpicLibraryEntry.game), joinedload(EpicLibraryEntry.platform))
+        .order_by(EpicLibraryEntry.epic_name)
+    )
     return list(db.scalars(stmt))

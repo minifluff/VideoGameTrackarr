@@ -49,7 +49,12 @@ vi.mock("../RelinkEpicEntryDialog", () => ({
     target ? <div role="dialog">Relink {target.epicName}</div> : null,
 }));
 
-function entry(id: string, name: string, status: EpicEntry["status"]): EpicEntry {
+function entry(
+  id: string,
+  name: string,
+  status: EpicEntry["status"],
+  platformName: string | null = "PC (Microsoft Windows)"
+): EpicEntry {
   return {
     epicCatalogItemId: id,
     epicName: name,
@@ -59,6 +64,7 @@ function entry(id: string, name: string, status: EpicEntry["status"]): EpicEntry
     gameSlug: null,
     gameCoverUrl: null,
     epicCoverUrl: null,
+    platformName,
   };
 }
 
@@ -212,6 +218,28 @@ describe("EpicSyncPage", { timeout: 20_000 }, () => {
 
     await waitFor(() => expect(unignore).toHaveBeenCalledWith("a4"));
     expect(toast.info).toHaveBeenCalled();
+  });
+
+  it("shows the landing platform next to the status on each row", () => {
+    entries = [
+      entry("a1", "Mobile Game", "new", "Android"),
+      entry("a2", "Desktop Game", "new", "PC (Microsoft Windows)"),
+    ];
+    renderPage();
+
+    expect(screen.getByText("Android")).toBeInTheDocument();
+    expect(screen.getByText("PC (Microsoft Windows)")).toBeInTheDocument();
+  });
+
+  it("shows no platform chip when the platform is null", () => {
+    entries = [entry("a1", "Unknown Platform Game", "new", null)];
+    renderPage();
+
+    const row = screen.getByText("Unknown Platform Game").closest("tr");
+    expect(row).not.toBeNull();
+    // Only the status chip renders — no empty platform chip.
+    expect(row!.querySelectorAll(".MuiChip-root")).toHaveLength(1);
+    expect(screen.getByText("New")).toBeInTheDocument();
   });
 
   it("lets an unmatched row be linked to a library game", () => {
