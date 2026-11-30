@@ -232,6 +232,19 @@ describe("EpicSyncPage", { timeout: 20_000 }, () => {
     await waitFor(() => expect(sync).toHaveBeenCalledWith(["a1", "a2"]));
   });
 
+  it("syncs all actionable rows with Sync all", async () => {
+    entries = [entry("a1", "One", "new"), entry("a2", "Two", "new"), entry("a3", "Done", "up_to_date")];
+    sync.mockResolvedValue({ synced: 2, failed: 0, failures: [] });
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sync all" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/This will add 2 games to your library/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sync" }));
+    await waitFor(() => expect(sync).toHaveBeenCalledWith(["a1", "a2"]));
+  });
+
   it("hides synced and ignored rows but keeps No catalog match", () => {
     entries = [
       entry("a1", "New Game", "new"),

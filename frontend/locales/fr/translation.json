@@ -1910,14 +1910,15 @@
       "relinkConflictError": "Ce jeu est déjà lié à une autre entrée Epic.",
       "relinkErrorToast": "Impossible de lier cette entrée. Veuillez réessayer.",
       "description": "Tous les jeux que possède votre compte Epic Games Store, comparés à votre catalogue VGT. Rien ne change ici tant que vous ne synchronisez pas une ligne — l'importation ne fait que récupérer et associer, elle n'écrit jamais dans votre bibliothèque d'elle-même. Synchroniser ajoute un jeu comme copie possédée PC, Numérique, Epic Games Store. Les DLC et extensions ne sont pas listés.",
-      "tableHeading": "Bibliothèque Epic Games Store",
+      "tableHeading": "Bibliothèque Epic",
       "hideSyncedTooltip": "Masque les entrées à jour ou ignorées",
       "confirmAddDescription": "Cela ajoutera « {{name}} » à votre bibliothèque (PC, Numérique, Epic Games Store).",
       "confirmBulkDescription_one": "Cela ajoutera {{count}} jeu à votre bibliothèque comme copie PC, Numérique, Epic Games Store.",
       "confirmBulkDescription_other": "Cela ajoutera {{count}} jeux à votre bibliothèque comme copies PC, Numérique, Epic Games Store.",
       "relinkButton": "Lier à un jeu de votre bibliothèque",
       "relinkDialogTitle": "Lier à un jeu de votre bibliothèque",
-      "relinkCreateButton": "Create a new game"
+      "relinkCreateButton": "Create a new game",
+      "syncAllButton": "Tout synchroniser"
     },
     "saleTracked": {
       "heading": "Promotions - suivies",

@@ -1910,14 +1910,15 @@
       "relinkConflictError": "Ese juego ya está vinculado a otra entrada de Epic.",
       "relinkErrorToast": "No se pudo vincular esta entrada. Inténtalo de nuevo.",
       "description": "Todos los juegos que posee tu cuenta de Epic Games Store, comparados con tu catálogo de VGT. Nada cambia aquí hasta que sincronices una fila — Importar solo obtiene y empareja, nunca escribe en tu biblioteca por su cuenta. Sincronizar añade un juego como copia propia de PC, Digital, Epic Games Store. Los DLC y complementos no aparecen.",
-      "tableHeading": "Biblioteca de Epic Games Store",
+      "tableHeading": "Biblioteca Epic",
       "hideSyncedTooltip": "Oculta las entradas al día o ignoradas",
       "confirmAddDescription": "Esto añadirá \"{{name}}\" a tu biblioteca (PC, Digital, Epic Games Store).",
       "confirmBulkDescription_one": "Esto añadirá {{count}} juego a tu biblioteca como copia de PC, Digital, Epic Games Store.",
       "confirmBulkDescription_other": "Esto añadirá {{count}} juegos a tu biblioteca como copias de PC, Digital, Epic Games Store.",
       "relinkButton": "Vincular a un juego de tu biblioteca",
       "relinkDialogTitle": "Vincular a un juego de tu biblioteca",
-      "relinkCreateButton": "Create a new game"
+      "relinkCreateButton": "Create a new game",
+      "syncAllButton": "Sincronizar todo"
     },
     "saleTracked": {
       "heading": "Ofertas - seguidas",

@@ -1910,14 +1910,15 @@
       "relinkConflictError": "That game is already linked to a different Epic entry.",
       "relinkErrorToast": "Could not link this entry. Please try again.",
       "description": "Every game your Epic Games Store account owns, matched against your VGT catalog. Nothing changes here until you explicitly Sync a row — Import only fetches and matches, it never writes to your library on its own. Sync adds a game as an owned PC, Digital, Epic Games Store copy. DLC and add-ons aren't listed.",
-      "tableHeading": "Epic Games Store Library",
+      "tableHeading": "Epic Library",
       "hideSyncedTooltip": "Hides entries that are up to date or ignored",
       "confirmAddDescription": "This will add \"{{name}}\" to your library (PC, Digital, Epic Games Store).",
       "confirmBulkDescription_one": "This will add {{count}} game to your library as a PC, Digital, Epic Games Store copy.",
       "confirmBulkDescription_other": "This will add {{count}} games to your library as PC, Digital, Epic Games Store copies.",
       "relinkButton": "Link to a game in your library",
       "relinkDialogTitle": "Link to a game in your library",
-      "relinkCreateButton": "Create a new game"
+      "relinkCreateButton": "Create a new game",
+      "syncAllButton": "Sync all"
     },
     "saleTracked": {
       "heading": "Sale - Tracked",

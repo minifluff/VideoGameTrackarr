@@ -156,6 +156,7 @@ const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   // Selection works exactly like GOG Sync's: per page with the header checkbox, across pages
   // with "Select all N games", shift-click ranges over what's on screen.
   const allActionableKeys = useMemo(() => rows.filter(isRowActionable).map(rowKey), [rows]);
+  const actionableRows = useMemo(() => rows.filter(isRowActionable), [rows]);
   const selectedRows = rows.filter(
     (entry) => selectedSet.has(rowKey(entry)) && isRowActionable(entry)
   );
@@ -560,6 +561,14 @@ const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
               />
             </Stack>
           )}
+          <Button
+            startIcon={<SyncIcon />}
+            onClick={() => setConfirmTarget(actionableRows)}
+            disabled={actionableRows.length === 0 || syncEntries.isPending}
+            sx={{ flexShrink: 0 }}
+          >
+            {t("insights.epicSync.syncAllButton")}
+          </Button>
         </Toolbar>
 
         {rows.length === 0 ? (
