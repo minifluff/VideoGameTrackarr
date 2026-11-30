@@ -84,6 +84,64 @@ function renderPage() {
 
 const headerCheckbox = () => within(screen.getAllByRole("rowgroup")[0]).getByRole("checkbox");
 
+describe("EpicSyncPage Ignored only", { timeout: 20_000 }, () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    epicStatus = { connected: true, displayName: "Jill", loginUrl: "https://epic.test" };
+    jobsList = [];
+    entries = [];
+  });
+
+  const ignoredOnlyCheckbox = () => screen.getByLabelText("Ignored only");
+
+  it("shows only ignored rows when checked, and takes precedence over Hide synced", () => {
+    entries = [
+      entry("a1", "New Game", "new"),
+      entry("a2", "Synced Game", "up_to_date"),
+      entry("a3", "Unmatched Game", "no_match"),
+      entry("a4", "Ignored Game", "ignored"),
+    ];
+    renderPage();
+
+    // Hide synced is on by default, so the ignored row starts hidden
+    expect(screen.queryByText("Ignored Game")).not.toBeInTheDocument();
+
+    fireEvent.click(ignoredOnlyCheckbox());
+
+    expect(screen.getByText("Ignored Game")).toBeInTheDocument();
+    expect(screen.queryByText("New Game")).not.toBeInTheDocument();
+    expect(screen.queryByText("Synced Game")).not.toBeInTheDocument();
+    expect(screen.queryByText("Unmatched Game")).not.toBeInTheDocument();
+    expect(screen.getByText("1–1 of 1")).toBeInTheDocument();
+
+    // Turning Hide synced off must not bring the other rows back while
+    // Ignored only is on
+    fireEvent.click(screen.getByLabelText("Hide synced"));
+    expect(screen.getByText("Ignored Game")).toBeInTheDocument();
+    expect(screen.queryByText("New Game")).not.toBeInTheDocument();
+
+    // Unchecking returns to the previous filter (Hide synced off: everything)
+    fireEvent.click(ignoredOnlyCheckbox());
+    expect(screen.getByText("New Game")).toBeInTheDocument();
+    expect(screen.getByText("Synced Game")).toBeInTheDocument();
+    expect(screen.getByText("Unmatched Game")).toBeInTheDocument();
+  });
+
+  it("says so when nothing is ignored, and remembers the checkbox for the session", () => {
+    entries = [entry("a1", "New Game", "new")];
+    const { unmount } = renderPage();
+
+    fireEvent.click(ignoredOnlyCheckbox());
+    expect(screen.getByText("No ignored entries.")).toBeInTheDocument();
+    unmount();
+
+    renderPage();
+    expect(ignoredOnlyCheckbox()).toBeChecked();
+    expect(screen.getByText("No ignored entries.")).toBeInTheDocument();
+  });
+});
+
 describe("EpicSyncPage", { timeout: 20_000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks();

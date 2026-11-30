@@ -49,6 +49,33 @@ function LocationProbe() {
 }
 
 describe("LinkToIgdbDialog change mode", () => {
+  it("keeps the prefilled search label visible, with room above the field", async () => {
+    // Same clip as the relink dialogs: the shrunk floating label overhangs the
+    // input's top border by ~9px, MUI zeroes this content's top padding after
+    // the DialogTitle, and `overflow: hidden` clips the overhang unless the
+    // field carries top margin.
+    render(
+      <ThemeProvider theme={theme}>
+        <MemoryRouter initialEntries={["/game/old-slug"]}>
+          <LinkToIgdbDialog
+            open
+            gameId={1}
+            gameName="Old Game"
+            gameCategory="main_game"
+            onClose={() => undefined}
+            changeMode
+          />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+
+    const input = await screen.findByLabelText("Search IGDB");
+    expect(input).toHaveValue("Old Game");
+    expect(input).toBeVisible();
+    const formControl = input.closest(".MuiFormControl-root") as HTMLElement;
+    expect(Number.parseFloat(window.getComputedStyle(formControl).marginTop)).toBeGreaterThanOrEqual(9);
+  });
+
   it("lands on the new game page after relinking to a fresh IGDB id", async () => {
     const user = userEvent.setup();
     render(

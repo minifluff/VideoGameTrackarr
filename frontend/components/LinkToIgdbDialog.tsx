@@ -231,7 +231,12 @@ const LinkToIgdbDialog = ({ open, gameId, gameName, gameCategory, onClose, chang
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             disabled={isPending}
-            sx={{ flexShrink: 0 }}
+            // Same clip as the relink dialogs (see RelinkGogEntryDialog.tsx): the
+            // shrunk floating label overhangs the input's top border by ~9px, MUI
+            // zeroes this content's top padding after the DialogTitle, and
+            // `overflow: hidden` clips the overhang — the prefilled query means
+            // the label is shrunk from the first render.
+            sx={{ flexShrink: 0, mt: 2 }}
           />
 
           {/* Only this region scrolls — the search field above and the manual id field/

@@ -39,7 +39,10 @@ vi.mock("../../hooks/useJobs", async (importOriginal) => {
     useRunJob: () => idleMutation(),
   };
 });
-vi.mock("../RelinkGogEntryDialog", () => ({ default: () => null }));
+vi.mock("../RelinkGogEntryDialog", () => ({
+  default: ({ target }: { target: import("../RelinkGogEntryDialog").RelinkGogTarget | null }) =>
+    target ? <div role="dialog">Relink {target.entry.gogName}</div> : null,
+}));
 
 function entry(productId: number, name: string, status: GogEntry["status"]): GogEntry {
   return {
@@ -309,6 +312,115 @@ describe("GogSyncPage import progress", { timeout: 20_000 }, () => {
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["gog-entries"] });
     });
+  });
+});
+
+describe("GogSyncPage row actions", { timeout: 20_000 }, () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.sessionStorage.clear();
+    syncGog.mockResolvedValue({ synced: 1, failed: 0, failures: [] });
+    gogEntries = [];
+  });
+
+  it("syncs one row from its own Sync button", async () => {
+    gogEntries = [entry(100, "Owned New", "new")];
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText('Sync "Owned New"?')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sync" }));
+
+    await waitFor(() => expect(syncGog).toHaveBeenCalledWith([100]));
+  });
+
+  it("offers Add as custom game on No catalog match rows, opening the relink dialog", () => {
+    gogEntries = [entry(1, "Zzz Unmatched A", "no_match"), entry(100, "Owned New", "new")];
+    renderPage();
+
+    expect(screen.getByRole("button", { name: "Add as custom game" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add as custom game" }));
+
+    expect(screen.getByRole("dialog")).toHaveTextContent("Relink Zzz Unmatched A");
+  });
+
+  it("shows no Add as custom game button on matched rows", () => {
+    gogEntries = [entry(100, "Owned New", "new")];
+    renderPage();
+
+    expect(screen.queryByRole("button", { name: "Add as custom game" })).not.toBeInTheDocument();
+  });
+});
+
+describe("GogSyncPage Ignored only", { timeout: 20_000 }, () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.sessionStorage.clear();
+    gogEntries = [];
+  });
+
+  const ignoredOnlyCheckbox = () => screen.getByLabelText("Ignored only");
+
+  it("shows only ignored rows when checked, and takes precedence over Hide synced", () => {
+    gogEntries = [
+      entry(100, "Ignored Game", "ignored"),
+      entry(101, "New Game", "new"),
+      entry(102, "Done Game", "up_to_date"),
+    ];
+    renderPage();
+
+    // Hide synced is on by default, so the ignored row starts hidden
+    expect(screen.queryByText("Ignored Game")).not.toBeInTheDocument();
+
+    fireEvent.click(ignoredOnlyCheckbox());
+
+    expect(screen.getByText("Ignored Game")).toBeInTheDocument();
+    expect(screen.queryByText("New Game")).not.toBeInTheDocument();
+    expect(screen.queryByText("Done Game")).not.toBeInTheDocument();
+    expect(screen.getByText("1–1 of 1")).toBeInTheDocument();
+
+    // Turning Hide synced off must not bring the other rows back while
+    // Ignored only is on
+    fireEvent.click(hideSyncedSwitch());
+    expect(screen.getByText("Ignored Game")).toBeInTheDocument();
+    expect(screen.queryByText("New Game")).not.toBeInTheDocument();
+    expect(screen.queryByText("Done Game")).not.toBeInTheDocument();
+
+    // Unchecking returns to the previous filter (Hide synced off: everything)
+    fireEvent.click(ignoredOnlyCheckbox());
+    expect(screen.getByText("Ignored Game")).toBeInTheDocument();
+    expect(screen.getByText("New Game")).toBeInTheDocument();
+    expect(screen.getByText("Done Game")).toBeInTheDocument();
+  });
+
+  it("keeps an ignored DLC reachable under its synced parent", () => {
+    gogEntries = [
+      entry(5000, "Base Game", "up_to_date"),
+      { ...entry(5001, "Base Game DLC", "ignored"), parentGameId: 5000 },
+      entry(5002, "Other Ignored Game", "ignored"),
+    ];
+    renderPage();
+
+    fireEvent.click(ignoredOnlyCheckbox());
+
+    expect(screen.getByText("Base Game")).toBeInTheDocument();
+    expect(screen.getByText("Other Ignored Game")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show DLC" }));
+    expect(screen.getByText("Base Game DLC")).toBeInTheDocument();
+  });
+
+  it("says so when nothing is ignored, and remembers the checkbox for the session", () => {
+    gogEntries = [entry(100, "Owned New", "new")];
+    const { unmount } = renderPage();
+
+    fireEvent.click(ignoredOnlyCheckbox());
+    expect(screen.getByText("No ignored entries.")).toBeInTheDocument();
+    unmount();
+
+    renderPage();
+    expect(ignoredOnlyCheckbox()).toBeChecked();
+    expect(screen.getByText("No ignored entries.")).toBeInTheDocument();
   });
 });
 

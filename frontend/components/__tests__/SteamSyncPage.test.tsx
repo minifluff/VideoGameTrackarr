@@ -316,6 +316,68 @@ describe("SteamSyncPage Ignore selected and Un-ignore", { timeout: 20_000 }, () 
   });
 });
 
+describe("SteamSyncPage Ignored only", { timeout: 20_000 }, () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.sessionStorage.clear();
+    ownedEntries = [];
+    wishlistEntries = [];
+  });
+
+  const ignoredOnlyCheckbox = () => screen.getByLabelText("Ignored only");
+
+  it("shows only ignored rows across owned and wishlist, and takes precedence over Hide synced", () => {
+    ownedEntries = [
+      entry(100, "Ignored Owned", "ignored"),
+      entry(101, "New Owned", "new"),
+      entry(102, "Done Owned", "up_to_date"),
+    ];
+    wishlistEntries = [
+      wishlistEntry(200, "Ignored Wished", "ignored"),
+      wishlistEntry(201, "New Wished", "new"),
+    ];
+    renderPage();
+
+    // Hide synced is on by default, so the ignored rows start hidden
+    expect(screen.queryByText("Ignored Owned")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ignored Wished")).not.toBeInTheDocument();
+
+    fireEvent.click(ignoredOnlyCheckbox());
+
+    expect(screen.getByText("Ignored Owned")).toBeInTheDocument();
+    expect(screen.getByText("Ignored Wished")).toBeInTheDocument();
+    expect(screen.queryByText("New Owned")).not.toBeInTheDocument();
+    expect(screen.queryByText("Done Owned")).not.toBeInTheDocument();
+    expect(screen.queryByText("New Wished")).not.toBeInTheDocument();
+    expect(screen.getByText("1–2 of 2")).toBeInTheDocument();
+
+    // Turning Hide synced off must not bring the other rows back while
+    // Ignored only is on
+    fireEvent.click(hideSyncedSwitch());
+    expect(screen.getByText("Ignored Owned")).toBeInTheDocument();
+    expect(screen.queryByText("New Owned")).not.toBeInTheDocument();
+
+    // Unchecking returns to the previous filter (Hide synced off: everything)
+    fireEvent.click(ignoredOnlyCheckbox());
+    expect(screen.getByText("New Owned")).toBeInTheDocument();
+    expect(screen.getByText("Done Owned")).toBeInTheDocument();
+    expect(screen.getByText("New Wished")).toBeInTheDocument();
+  });
+
+  it("says so when nothing is ignored, and remembers the checkbox for the session", () => {
+    ownedEntries = [entry(100, "Owned New", "new")];
+    const { unmount } = renderPage();
+
+    fireEvent.click(ignoredOnlyCheckbox());
+    expect(screen.getByText("No ignored entries.")).toBeInTheDocument();
+    unmount();
+
+    renderPage();
+    expect(ignoredOnlyCheckbox()).toBeChecked();
+    expect(screen.getByText("No ignored entries.")).toBeInTheDocument();
+  });
+});
+
 describe("SteamSyncPage import progress", { timeout: 20_000 }, () => {
   const runningJob = (progress: { current: number; total: number } | null) => ({
     id: "steam_import",

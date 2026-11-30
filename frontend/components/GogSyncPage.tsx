@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import { alpha, useTheme } from "@mui/material/styles";
+import AddIcon from "@mui/icons-material/Add";
 import BlockIcon from "@mui/icons-material/Block";
 import LinkIcon from "@mui/icons-material/Link";
 import LinkOffIcon from "@mui/icons-material/LinkOff";
@@ -139,6 +140,7 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [hideSynced, setHideSynced] = useSessionState("gogSync.hideSynced", true);
+  const [ignoredOnly, setIgnoredOnly] = useSessionState("gogSync.ignoredOnly", false);
   const [sortBy, setSortBy] = useSessionState<"name" | "status">("gogSync.sortBy", "name");
   const [sortDirection, setSortDirection] = useSessionState<"asc" | "desc">("gogSync.sortDirection", "asc");
 
@@ -188,12 +190,22 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
 
   // What the table pages over. With "Hide synced" on, done rows drop out — except a done
   // parent whose DLC still has something to sync, which stays so those children are reachable.
+  // "Ignored only" takes precedence over "Hide synced" (which normally hides ignored rows):
+  // only ignored rows — and, for a tree, an ignored parent or a parent with an ignored child.
   const displayedTrees = useMemo(() => {
+    if (ignoredOnly) {
+      return trees
+        .map((tree) => ({
+          row: tree.row,
+          children: tree.children.filter((child) => child.entry.status === "ignored"),
+        }))
+        .filter((tree) => tree.row.entry.status === "ignored" || tree.children.length > 0);
+    }
     if (!hideSynced) return trees;
     return trees
       .map((tree) => ({ row: tree.row, children: tree.children.filter((child) => !isRowDone(child)) }))
       .filter((tree) => !isRowDone(tree.row) || tree.children.length > 0);
-  }, [trees, hideSynced]);
+  }, [trees, hideSynced, ignoredOnly]);
 
   // Clamped so the page never points past the end, e.g. once a sync makes rows disappear
   // while "Hide synced" is on.
@@ -402,11 +414,35 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
     return [base, addonNote].filter(Boolean).join(" ");
   })();
 
-  const renderActions = (row: SyncRow) => {
+  // Steam's row has a per-row Sync and an "Add as custom game" on No catalog match
+  // rows; GOG had neither — only bulk Sync selected / Sync all, and no way at all to
+  // create a game for an unmatched row. The Add button opens the relink dialog for
+  // the row: its search picks an existing game, and its "Create a new game" creates
+  // one by hand and relinks the entry to it — the same link the Steam flow makes
+  // via its store-details prefill, minus the prefill (GOG has no store-details
+  // endpoint and no link-on-create parameter, so the relink mutation does it).
+  const renderActions = (row: SyncRow, childCount = 0) => {
     const ignoreMutation = ignoreEntry;
     const unignoreMutation = unignoreEntry;
     return (
       <Stack direction="row" spacing={0} sx={{ justifyContent: "flex-end" }}>
+        {isRowActionable(row) && (
+          <Tooltip title={t("insights.gogSync.syncButton")}>
+            <IconButton
+              size="small"
+              onClick={() => setConfirmTarget([{ entry: row.entry, childCount }])}
+            >
+              <SyncIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+        {row.entry.status === "no_match" && (
+          <Tooltip title={t("insights.gogSync.addCustomButton")}>
+            <IconButton size="small" onClick={() => setRelinkTarget({ entry: row.entry })}>
+              <AddIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
         {row.entry.gameId !== null && (
           <>
             <Tooltip title={t("insights.gogSync.relinkButton")}>
@@ -577,21 +613,36 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
               </Button>
             </Stack>
           ) : (
-            <Tooltip title={t("insights.gogSync.hideSyncedTooltip")} describeChild>
+            <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0, alignItems: "center" }}>
+              <Tooltip title={t("insights.gogSync.hideSyncedTooltip")} describeChild>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={hideSynced}
+                      onChange={(event) => {
+                        setHideSynced(event.target.checked);
+                        setPage(0);
+                      }}
+                    />
+                  }
+                  label={t("insights.gogSync.hideSyncedLabel")}
+                  sx={{ flexShrink: 0, mr: 0 }}
+                />
+              </Tooltip>
               <FormControlLabel
                 control={
-                  <Switch
-                    checked={hideSynced}
+                  <Checkbox
+                    checked={ignoredOnly}
                     onChange={(event) => {
-                      setHideSynced(event.target.checked);
+                      setIgnoredOnly(event.target.checked);
                       setPage(0);
                     }}
                   />
                 }
-                label={t("insights.gogSync.hideSyncedLabel")}
+                label={t("insights.gogSync.ignoredOnlyLabel")}
                 sx={{ flexShrink: 0, mr: 0 }}
               />
-            </Tooltip>
+            </Stack>
           )}
           <Button
             startIcon={<SyncIcon />}
@@ -613,7 +664,9 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
           </Box>
         ) : displayedTrees.length === 0 ? (
           <Box sx={{ p: 3, textAlign: "center", color: "text.secondary" }}>
-            {t("insights.gogSync.allSyncedState")}
+            {ignoredOnly
+              ? t("insights.gogSync.ignoredEmptyState")
+              : t("insights.gogSync.allSyncedState")}
           </Box>
         ) : (
           <TableContainer>
@@ -709,7 +762,7 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
                         </TableCell>
                         <TableCell>{renderStatusChip(tree.row)}</TableCell>
                         <TableCell align="right">
-                          {renderActions(tree.row)}
+                          {renderActions(tree.row, tree.children.length)}
                         </TableCell>
                       </TableRow>
                       {isExpanded &&

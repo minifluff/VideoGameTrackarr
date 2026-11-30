@@ -71,8 +71,9 @@ const STATUS_CHIP: Record<
 // useListSort, which this fork doesn't have — this follows the fork's GogSyncPage instead
 // (own heading, Run Import with progress, useSessionState sort), and lives as a tab of the
 // fork's SyncPage rather than its own route.
-// No "Add as custom game": the fork has no such flow for GOG either (its AddGame only takes
-// a Steam prefill), so unmatched Epic rows are relinked, not added from here.
+// No separate "Add as custom game" row button: unmatched Epic rows always show the relink
+// button, and that dialog's "Create a new game" creates one by hand and relinks the entry
+// to it — the same flow GOG's row button opens the dialog for.
 const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -96,6 +97,7 @@ const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [hideSynced, setHideSynced] = useSessionState("epicSync.hideSynced", true);
+  const [ignoredOnly, setIgnoredOnly] = useSessionState("epicSync.ignoredOnly", false);
   const [sortBy, setSortBy] = useSessionState<"name" | "status">("epicSync.sortBy", "name");
   const [sortDirection, setSortDirection] = useSessionState<"asc" | "desc">("epicSync.sortDirection", "asc");
 
@@ -133,9 +135,16 @@ const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
     return sorted;
   }, [entries, sortBy, sortDirection]);
 
+  // "Ignored only" takes precedence over "Hide synced" (which normally hides ignored
+  // rows): only ignored rows show, paged normally.
   const displayedRows = useMemo(
-    () => (hideSynced ? rows.filter((entry) => !isRowDone(entry)) : rows),
-    [rows, hideSynced]
+    () =>
+      ignoredOnly
+        ? rows.filter((entry) => entry.status === "ignored")
+        : hideSynced
+          ? rows.filter((entry) => !isRowDone(entry))
+          : rows,
+    [rows, hideSynced, ignoredOnly]
   );
   const lastPage = Math.max(0, Math.ceil(displayedRows.length / rowsPerPage) - 1);
   const currentPage = Math.min(page, lastPage);
@@ -520,21 +529,36 @@ const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
               </Button>
             </Stack>
           ) : (
-            <Tooltip title={t("insights.epicSync.hideSyncedTooltip")} describeChild>
+            <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0, alignItems: "center" }}>
+              <Tooltip title={t("insights.epicSync.hideSyncedTooltip")} describeChild>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={hideSynced}
+                      onChange={(event) => {
+                        setHideSynced(event.target.checked);
+                        setPage(0);
+                      }}
+                    />
+                  }
+                  label={t("insights.epicSync.hideSyncedLabel")}
+                  sx={{ flexShrink: 0, mr: 0 }}
+                />
+              </Tooltip>
               <FormControlLabel
                 control={
-                  <Switch
-                    checked={hideSynced}
+                  <Checkbox
+                    checked={ignoredOnly}
                     onChange={(event) => {
-                      setHideSynced(event.target.checked);
+                      setIgnoredOnly(event.target.checked);
                       setPage(0);
                     }}
                   />
                 }
-                label={t("insights.epicSync.hideSyncedLabel")}
+                label={t("insights.epicSync.ignoredOnlyLabel")}
                 sx={{ flexShrink: 0, mr: 0 }}
               />
-            </Tooltip>
+            </Stack>
           )}
         </Toolbar>
 
@@ -542,7 +566,9 @@ const EpicSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
           <Box sx={{ p: 3, textAlign: "center", color: "text.secondary" }}>{emptyMessage}</Box>
         ) : displayedRows.length === 0 ? (
           <Box sx={{ p: 3, textAlign: "center", color: "text.secondary" }}>
-            {t("insights.epicSync.allSyncedState")}
+            {ignoredOnly
+              ? t("insights.epicSync.ignoredEmptyState")
+              : t("insights.epicSync.allSyncedState")}
           </Box>
         ) : (
           <TableContainer>

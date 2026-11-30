@@ -183,6 +183,7 @@ const SteamSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [hideSynced, setHideSynced] = useSessionState("steamSync.hideSynced", true);
+  const [ignoredOnly, setIgnoredOnly] = useSessionState("steamSync.ignoredOnly", false);
   const [sortBy, setSortBy] = useSessionState<"name" | "steamStatus" | "steamPlaytime" | "vgtPlaytime" | "vgtStatus">("steamSync.sortBy", "name");
   const [sortDirection, setSortDirection] = useSessionState<"asc" | "desc">("steamSync.sortDirection", "asc");
 
@@ -240,12 +241,22 @@ const SteamSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
 
   // What the table pages over. With "Hide synced" on, done rows drop out — except a done
   // parent whose DLC still has something to sync, which stays so those children are reachable.
+  // "Ignored only" takes precedence over "Hide synced" (which normally hides ignored rows):
+  // only ignored rows — and, for a tree, an ignored parent or a parent with an ignored child.
   const displayedTrees = useMemo(() => {
+    if (ignoredOnly) {
+      return trees
+        .map((tree) => ({
+          row: tree.row,
+          children: tree.children.filter((child) => child.entry.status === "ignored"),
+        }))
+        .filter((tree) => tree.row.entry.status === "ignored" || tree.children.length > 0);
+    }
     if (!hideSynced) return trees;
     return trees
       .map((tree) => ({ row: tree.row, children: tree.children.filter((child) => !isRowDone(child)) }))
       .filter((tree) => !isRowDone(tree.row) || tree.children.length > 0);
-  }, [trees, hideSynced]);
+  }, [trees, hideSynced, ignoredOnly]);
 
   // Clamped so the page never points past the end, e.g. once a sync makes rows disappear
   // while "Hide synced" is on.
@@ -774,21 +785,36 @@ const SteamSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
               </Button>
             </Stack>
           ) : (
-            <Tooltip title={t("insights.steamSync.hideSyncedTooltip")} describeChild>
+            <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0, alignItems: "center" }}>
+              <Tooltip title={t("insights.steamSync.hideSyncedTooltip")} describeChild>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={hideSynced}
+                      onChange={(event) => {
+                        setHideSynced(event.target.checked);
+                        setPage(0);
+                      }}
+                    />
+                  }
+                  label={t("insights.steamSync.hideSyncedLabel")}
+                  sx={{ flexShrink: 0, mr: 0 }}
+                />
+              </Tooltip>
               <FormControlLabel
                 control={
-                  <Switch
-                    checked={hideSynced}
+                  <Checkbox
+                    checked={ignoredOnly}
                     onChange={(event) => {
-                      setHideSynced(event.target.checked);
+                      setIgnoredOnly(event.target.checked);
                       setPage(0);
                     }}
                   />
                 }
-                label={t("insights.steamSync.hideSyncedLabel")}
+                label={t("insights.steamSync.ignoredOnlyLabel")}
                 sx={{ flexShrink: 0, mr: 0 }}
               />
-            </Tooltip>
+            </Stack>
           )}
           <Button
             startIcon={<SyncIcon />}
@@ -814,7 +840,9 @@ const SteamSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
           </Box>
         ) : displayedTrees.length === 0 ? (
           <Box sx={{ p: 3, textAlign: "center", color: "text.secondary" }}>
-            {t("insights.steamSync.allSyncedState")}
+            {ignoredOnly
+              ? t("insights.steamSync.ignoredEmptyState")
+              : t("insights.steamSync.allSyncedState")}
           </Box>
         ) : (
           <TableContainer>
