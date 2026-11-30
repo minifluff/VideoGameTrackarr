@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import Box from "@mui/material/Box";
+import CardContent from "@mui/material/CardContent";
+import CardHeader from "@mui/material/CardHeader";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
@@ -7,7 +9,6 @@ import type { GameDetail } from "../api/types";
 import { useSetGameLocalPlayers } from "../hooks/useGames";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import AutocompleteSelect from "./AutocompleteSelect";
-import { Section } from "./Section";
 
 const LOCAL_PLAYER_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16];
 
@@ -72,30 +73,36 @@ const PlayersSection = ({
   ];
 
   return (
-    <Section id="players" title={t("games.players.title")}>
-      <AutocompleteSelect<number>
-        label={t("games.players.localLabel")}
-        options={LOCAL_PLAYER_COUNTS}
-        value={value}
-        onChange={(next) => void save(next)}
-        getOptionLabel={(count) => t("games.players.localCount", { count })}
-        placeholder={t("games.players.sameAsIgdb")}
-        helperText={value !== null ? `${t("games.players.setByHand")} ${known}` : known}
-        fullWidth
-      />
-      <Box component="dl" sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 2, rowGap: 0.5, mt: 1.5, mb: 0 }}>
-        {facts.map(([label, fact]) => (
-          <Box key={label} sx={{ display: "contents" }}>
-            <Typography component="dt" variant="body2" color="text.secondary">
-              {label}
-            </Typography>
-            <Typography component="dd" variant="body2" sx={{ m: 0 }}>
-              {fact}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-    </Section>
+    <>
+      {/* The wrapping Card in GameDetails already carries id="players". The header
+          matches the other detail sections (Tags, Addons, Notes, Guides): CardHeader
+          title, with the content in a CardContent below it. */}
+      <CardHeader title={t("games.players.title")} sx={{ pb: 1 }} />
+      <CardContent sx={{ p: { xs: 1.5, sm: 2 }, pt: 1 }}>
+        <AutocompleteSelect<number>
+          label={t("games.players.localLabel")}
+          options={LOCAL_PLAYER_COUNTS}
+          value={value}
+          onChange={(next) => void save(next)}
+          getOptionLabel={(count) => t("games.players.localCount", { count })}
+          placeholder={t("games.players.sameAsIgdb")}
+          helperText={value !== null ? `${t("games.players.setByHand")} ${known}` : known}
+          fullWidth
+        />
+        <Box component="dl" sx={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 2, rowGap: 0.5, mt: 1.5, mb: 0 }}>
+          {facts.map(([label, fact]) => (
+            <Box key={label} sx={{ display: "contents" }}>
+              <Typography component="dt" variant="body2" color="text.secondary">
+                {label}
+              </Typography>
+              <Typography component="dd" variant="body2" sx={{ m: 0 }}>
+                {fact}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      </CardContent>
+    </>
   );
 };
 
