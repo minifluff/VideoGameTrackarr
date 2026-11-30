@@ -26,7 +26,6 @@ import { fetchBookshelfEntries } from "../api/games";
 import type { BookshelfEntry, PlatformResponse } from "../api/types";
 import { usePlatforms } from "../hooks/usePlatforms";
 import { gameIdentifier } from "../utils/identifiers";
-import { readStoredShowHidden, storeShowHidden } from "../utils/showHiddenGames";
 import BookshelfGrid, { packRows, useProgressiveRows, useShelfWidth, useTemplateInfo } from "./BookshelfGrid";
 import type { Shelf, ShelfCase, ShelfGame, TemplateInfo } from "./BookshelfGrid";
 import PlatformTemplateDialog from "./PlatformTemplateDialog";
@@ -264,9 +263,9 @@ const BookshelfPage = () => {
   const [templatePlatform, setTemplatePlatform] = useState<PlatformResponse | null>(null);
   const [caseScale, setCaseScaleState] = useState<number>(readStoredCaseScale);
   const [mixed, setMixedState] = useState<boolean>(readStoredMixed);
-  // Same shared "Show Hidden" preference as the Games and List pages —
-  // hidden games stay off the shelf unless this is checked.
-  const [showHidden, setShowHiddenState] = useState<boolean>(readStoredShowHidden);
+  // "Show Hidden" starts off on every visit — hidden games stay off the
+  // shelf unless this is checked, and the choice does not stick.
+  const [showHidden, setShowHidden] = useState<boolean>(false);
   const [optionsMenuAnchor, setOptionsMenuAnchor] = useState<HTMLElement | null>(null);
   const [platformMenuAnchor, setPlatformMenuAnchor] = useState<HTMLElement | null>(null);
   const [formatMenuAnchor, setFormatMenuAnchor] = useState<HTMLElement | null>(null);
@@ -280,11 +279,6 @@ const BookshelfPage = () => {
   const setMixed = (next: boolean) => {
     setMixedState(next);
     localStorage.setItem(BOOKSHELF_MIXED_KEY, String(next));
-  };
-
-  const setShowHidden = (next: boolean) => {
-    setShowHiddenState(next);
-    storeShowHidden(next);
   };
 
   const { data: platforms } = usePlatforms();

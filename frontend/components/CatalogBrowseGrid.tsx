@@ -28,7 +28,6 @@ import { gameIdentifier } from "../utils/identifiers";
 import type { PlatformScope } from "../utils/platformScope";
 import { platformDisplayName, platformScopeKey } from "../utils/platformScope";
 import { matchesOwnership } from "../utils/ownershipFilter";
-import { readStoredShowHidden, storeShowHidden } from "../utils/showHiddenGames";
 import { ALL_KNOWN_STOREFRONTS } from "../utils/storefronts";
 import CatalogResyncButton from "./CatalogResyncButton";
 import GameCard from "./GameCard";
@@ -150,13 +149,9 @@ const CatalogBrowseGrid = ({
   // one of your copies — so this default only ever affects Collection/Series pages.)
   const [showMissing, setShowMissing] = useSessionState(`${stateKey}.showMissing`, false);
   const [includeAddons, setIncludeAddons] = useSessionState(`${stateKey}.includeAddons`, false);
-  // Same shared "Show Hidden" preference as the Games, Bookshelf and List
-  // pages — one toggle for the whole app, not per collection/series/platform.
-  const [showHidden, setShowHiddenState] = useState(readStoredShowHidden);
-  const setShowHidden = (next: boolean) => {
-    setShowHiddenState(next);
-    storeShowHidden(next);
-  };
+  // "Show Hidden" starts off on every visit — the choice does not stick
+  // across visits.
+  const [showHidden, setShowHidden] = useState(false);
 
   const trimmedKeyword = searchKeyword.trim();
   const debouncedKeyword = useDebouncedValue(trimmedKeyword, 500);

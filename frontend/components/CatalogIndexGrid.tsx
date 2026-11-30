@@ -12,7 +12,6 @@ import CatalogRefCard from "./CatalogRefCard";
 import VirtualGameGrid from "./VirtualGameGrid";
 import { useSessionState } from "../hooks/useSessionState";
 import { useScrollCollapse } from "../hooks/useScrollCollapse";
-import { readStoredShowHidden, storeShowHidden } from "../utils/showHiddenGames";
 
 interface CatalogIndexEntry {
   id: number;
@@ -80,13 +79,9 @@ const CatalogIndexGrid = <T extends CatalogIndexEntry>({
   // On a big library many entries hold a single game, and the page is more useful
   // opening on the ones with at least a couple (Platforms opts down to 1).
   const [minGames, setMinGames] = useSessionState(`${stateKey}.minGames`, minGamesDefault);
-  // Same shared "Show Hidden" preference as the Games, Bookshelf and List
-  // pages — one toggle for the whole app.
-  const [showHidden, setShowHiddenState] = useState(readStoredShowHidden);
-  const setShowHidden = (next: boolean) => {
-    setShowHiddenState(next);
-    storeShowHidden(next);
-  };
+  // "Show Hidden" starts off on every visit — the choice does not stick
+  // across visits.
+  const [showHidden, setShowHidden] = useState(false);
 
   const maxGameCount = useMemo(
     () => (entries ?? []).reduce((max, entry) => Math.max(max, getCount(entry)), 0),

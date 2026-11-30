@@ -26,7 +26,6 @@ import { gameIdentifier } from "../utils/identifiers";
 import { matchesOwnership } from "../utils/ownershipFilter";
 import { platformDisplayName, platformScopeKey } from "../utils/platformScope";
 import { ALL_KNOWN_STOREFRONTS } from "../utils/storefronts";
-import { readStoredShowHidden, storeShowHidden } from "../utils/showHiddenGames";
 import { showUndoToast } from "./UndoToast";
 import GameCard from "./GameCard";
 import GameListToolbar, { TIME_TO_BEAT_OPTIONS, type OwnershipStatus, type TimeToBeatRange } from "./GameListToolbar";
@@ -134,13 +133,8 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
   const { cardSize: globalCardSize } = useAppearance();
   const [cardSize, setCardSize] = useSessionState(`${sp}.cardSize`, globalCardSize);
   // Hidden games (hide_from_public) stay out of the grid unless the user asks
-  // to see them — shared localStorage preference with the Bookshelf and List
-  // pages, so the choice follows across all three.
-  const [showHidden, setShowHiddenState] = useState(readStoredShowHidden);
-  const setShowHidden = (next: boolean) => {
-    setShowHiddenState(next);
-    storeShowHidden(next);
-  };
+  // to see them — "Show Hidden" starts off on every visit.
+  const [showHidden, setShowHidden] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(new Set());
   const [manageTagsOpen, setManageTagsOpen] = useState(false);

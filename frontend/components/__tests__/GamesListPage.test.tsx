@@ -83,8 +83,8 @@ vi.mock("../../hooks/useLibrary", () => ({
 
 vi.mock("../../hooks/useGames", () => ({ useGames: () => ({ data: [] }) }));
 
-// The Show Hidden preference persists in localStorage across tests in this
-// file; start each test from the default (hidden games excluded).
+// Start each test with a clean localStorage so a value left by an earlier
+// test cannot leak into the next one.
 beforeEach(() => {
   localStorage.clear();
 });
@@ -245,6 +245,20 @@ describe("GamesListPage toolbar", () => {
     expect(checkbox).not.toBeChecked();
     await user.click(checkbox);
     expect(await screen.findByText("Hidden Gem")).toBeInTheDocument();
+  });
+
+  it("starts with Show Hidden off even when an old saved value says on", async () => {
+    const user = userEvent.setup();
+    // A value left in localStorage from before the reset-on-visit change
+    // must not turn hidden games back on.
+    localStorage.setItem("vgt.showHiddenGames", "true");
+    renderPage();
+
+    await screen.findByText("Astro Bot");
+    expect(screen.queryByText("Hidden Gem")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Options" }));
+    expect(screen.getByRole("checkbox", { name: "Show Hidden" })).not.toBeChecked();
   });
 });
 

@@ -47,7 +47,6 @@ import { Pill } from "./Detail";
 import MoveLibraryItemDialog from "./MoveLibraryItemDialog";
 import type { LibraryListItem } from "../api/types";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
-import { readStoredShowHidden, storeShowHidden } from "../utils/showHiddenGames";
 
 type SortColumn = "gameName" | "status" | "platformName" | "edition" | "format" | "notes" | "digitalStorefront" | "acquiredAt";
 type SortDirection = "asc" | "desc";
@@ -73,13 +72,9 @@ const GamesListPage = () => {
   const [rowsPerPage, setRowsPerPage] = useState(50);
   const [platformFilter, setPlatformFilter] = useState<string>("all");
   const [formatFilter, setFormatFilter] = useState<string>("all");
-  // Same shared "Show Hidden" preference as the Games and Bookshelf pages —
-  // hidden games stay out of the table unless this is checked.
-  const [showHidden, setShowHiddenState] = useState<boolean>(readStoredShowHidden);
-  const setShowHidden = (next: boolean) => {
-    setShowHiddenState(next);
-    storeShowHidden(next);
-  };
+  // "Show Hidden" starts off on every visit — hidden games stay out of the
+  // table unless this is checked, and the choice does not stick.
+  const [showHidden, setShowHidden] = useState<boolean>(false);
   const [optionsMenuAnchor, setOptionsMenuAnchor] = useState<HTMLElement | null>(null);
   const [platformMenuAnchor, setPlatformMenuAnchor] = useState<HTMLElement | null>(null);
   const [formatMenuAnchor, setFormatMenuAnchor] = useState<HTMLElement | null>(null);

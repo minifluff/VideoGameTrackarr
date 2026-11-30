@@ -1,18 +1,8 @@
-// One shared "Show Hidden" preference for the Games, Bookshelf and List
-// pages — hidden means hide_from_public (the Hide checkbox on a game's page).
-// Off by default: hidden games stay out of the private lists unless the user
-// asks to see them. Stored in localStorage so the choice survives reloads
-// and follows the user across the three pages (same pattern as the
-// bookshelf's Mixed switch).
-export const SHOW_HIDDEN_GAMES_KEY = "vgt.showHiddenGames";
-
-export function readStoredShowHidden(): boolean {
-  return localStorage.getItem(SHOW_HIDDEN_GAMES_KEY) === "true";
-}
-
-export function storeShowHidden(value: boolean): void {
-  localStorage.setItem(SHOW_HIDDEN_GAMES_KEY, String(value));
-}
+// Helpers for hidden games — hidden means hide_from_public (the Hide
+// checkbox on a game's page). "Show Hidden" is deliberately NOT persisted:
+// it starts off on every visit, so a checked box never follows the user
+// around (changed Nov 30, 2026 at Matthew's request). A value left in
+// localStorage under the old vgt.showHiddenGames key is ignored.
 
 // A collection/series is all-hidden when every counted (owned) game in it is
 // hidden — a zero-game entry is never all-hidden, so it stays visible.
