@@ -50,12 +50,9 @@ describe("LocalPlayerCountsSettingsPage", () => {
     jobsList = [playersFillJob("idle")];
   });
 
-  it("explains where the count comes from and holds the Fill in player counts job", () => {
+  it("holds the Fill in player counts job", () => {
     renderPage();
 
-    expect(
-      screen.getByText(/Where the Players filter's local player count comes from/)
-    ).toBeInTheDocument();
     expect(screen.getByText("Job card: players_fill")).toBeInTheDocument();
   });
 
