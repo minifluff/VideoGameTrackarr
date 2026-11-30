@@ -43,10 +43,19 @@ const PlayersSection = ({
   const [value, setValue] = useState(localPlayersOverride);
   useEffect(() => setValue(localPlayersOverride), [localPlayersOverride]);
 
+  // The count the dropdown shows: the hand-set one when there is one, else whatever
+  // was looked up (IGDB's count, else the fill job's) — so it always shows the count
+  // in use instead of an empty field with the looked-up one hiding in the helper text.
+  const lookedUp = localPlayers ?? localPlayersFallback;
+  const shown = value ?? lookedUp;
+
   const save = async (next: number | null) => {
-    setValue(next);
+    // Picking the looked-up count is the same as clearing it: it goes back to the
+    // looked-up value instead of turning that value into a hand-set one.
+    const toSave = next === lookedUp ? null : next;
+    setValue(toSave);
     try {
-      await setLocalPlayers.mutateAsync(next);
+      await setLocalPlayers.mutateAsync(toSave);
     } catch (error) {
       console.error(`Error saving the local players for game ${id}:`, error);
       setValue(localPlayersOverride);
@@ -82,7 +91,7 @@ const PlayersSection = ({
         <AutocompleteSelect<number>
           label={t("games.players.localLabel")}
           options={LOCAL_PLAYER_COUNTS}
-          value={value}
+          value={shown}
           onChange={(next) => void save(next)}
           getOptionLabel={(count) => t("games.players.localCount", { count })}
           placeholder={t("games.players.sameAsIgdb")}

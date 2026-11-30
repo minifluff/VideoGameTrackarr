@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import PlayersSection from "../PlayersSection";
 
 vi.mock("../../hooks/useTouchScreen", () => ({ useTouchScreen: () => false }));
@@ -20,6 +21,10 @@ const baseProps = {
 };
 
 describe("PlayersSection", () => {
+  beforeEach(() => {
+    saveLocalPlayers.mockClear();
+  });
+
   it("shows IGDB's count, how it's played, and the main story time", () => {
     render(<PlayersSection {...baseProps} />);
 
@@ -45,6 +50,45 @@ describe("PlayersSection", () => {
     expect(
       screen.getByText("PCGamingWiki: up to 4 players (IGDB has no count).")
     ).toBeInTheDocument();
+  });
+
+  it("shows the looked-up count in the dropdown when nothing is set by hand", () => {
+    render(<PlayersSection {...baseProps} />);
+
+    expect(screen.getByRole("combobox", { name: "Local players" })).toHaveValue("Up to 2 players");
+  });
+
+  it("shows the fill job's count in the dropdown when IGDB has none", () => {
+    render(
+      <PlayersSection
+        {...baseProps}
+        localPlayers={null}
+        localPlayersFallback={4}
+        localPlayersFallbackSource="pcgamingwiki"
+      />
+    );
+
+    expect(screen.getByRole("combobox", { name: "Local players" })).toHaveValue("Up to 4 players");
+  });
+
+  it("saves a picked count as the hand-set one", async () => {
+    const user = userEvent.setup();
+    render(<PlayersSection {...baseProps} />);
+
+    await user.click(screen.getByRole("combobox", { name: "Local players" }));
+    await user.click(await screen.findByRole("option", { name: "Up to 4 players" }));
+
+    expect(saveLocalPlayers).toHaveBeenCalledWith(4);
+  });
+
+  it("picking the looked-up count clears the hand-set one", async () => {
+    const user = userEvent.setup();
+    render(<PlayersSection {...baseProps} localPlayersOverride={4} />);
+
+    await user.click(screen.getByRole("combobox", { name: "Local players" }));
+    await user.click(await screen.findByRole("option", { name: "Up to 2 players" }));
+
+    expect(saveLocalPlayers).toHaveBeenCalledWith(null);
   });
 
   it("says no count is known anywhere when nothing has one", () => {
