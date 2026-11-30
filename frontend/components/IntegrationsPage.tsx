@@ -766,6 +766,8 @@ const IntegrationsPage = () => {
                 components={{ 1: <code />, 3: <code /> }}
               />
             </Alert>
+            <Divider sx={{ my: 3 }} />
+            <IntegrationImportJobCard jobId="itad_refresh" />
           </IntegrationSection>
 
           <Divider sx={{ my: 3 }} />
@@ -817,6 +819,8 @@ const IntegrationsPage = () => {
                 }}
               />
             </Typography>
+            <Divider sx={{ my: 3 }} />
+            <IntegrationImportJobCard jobId="platprices_refresh" />
           </IntegrationSection>
 
           <Divider sx={{ my: 3 }} />
@@ -844,6 +848,8 @@ const IntegrationsPage = () => {
             <Typography variant="caption" color="text.secondary">
               {t("settings.integrations.nintendoCredit")}
             </Typography>
+            <Divider sx={{ my: 3 }} />
+            <IntegrationImportJobCard jobId="nintendo_refresh" />
           </IntegrationSection>
         </CardContent>
       </Card>

@@ -95,4 +95,4 @@ async def _refresh(db: Session, report_progress: Callable[[int, int], None]) -> 
         await client.aclose()
 
 
-DEFINITION_NINTENDO_REFRESH = JobDefinition(id=JOB_NINTENDO_REFRESH, run=run)
+DEFINITION_NINTENDO_REFRESH = JobDefinition(id=JOB_NINTENDO_REFRESH, run=run, listed=False)

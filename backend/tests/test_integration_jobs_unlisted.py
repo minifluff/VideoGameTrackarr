@@ -1,7 +1,8 @@
-"""The Steam/GOG/Epic import jobs are run from their own integration pages, and the
-Fill in player counts job from the Game Details Settings page — not the Settings ->
-Jobs page. So they must stay out of the jobs list while remaining triggerable,
-schedulable, and status-readable by id."""
+"""The Steam/GOG/Epic import jobs are run from their own integration pages, the
+Fill in player counts job from the Game Details Settings page, and the ITAD,
+PlatPrices, and Nintendo sale-price refresh jobs from their own Integrations
+sections — not the Settings -> Jobs page. So they must stay out of the jobs list
+while remaining triggerable, schedulable, and status-readable by id."""
 
 import time
 from dataclasses import replace
@@ -10,7 +11,15 @@ import pytest
 
 from app.services import job_registry
 
-INTEGRATION_JOB_IDS = ("steam_import", "gog_import", "epic_import", "players_fill")
+INTEGRATION_JOB_IDS = (
+    "steam_import",
+    "gog_import",
+    "epic_import",
+    "players_fill",
+    "itad_refresh",
+    "platprices_refresh",
+    "nintendo_refresh",
+)
 
 
 def _wait_for_completion(client, job_id: str, timeout: float = 5.0) -> dict:
@@ -50,8 +59,9 @@ def test_integration_job_status_still_readable(auth_client, job_id):
 
 @pytest.mark.parametrize("job_id", INTEGRATION_JOB_IDS)
 def test_integration_job_run_still_works(auth_client, monkeypatch, job_id):
-    # Swap in a no-op run so the test never touches Steam/GOG/Epic — the route and
-    # registry plumbing is what's under test here, not the import itself.
+    # Swap in a no-op run so the test never touches Steam/GOG/Epic or the
+    # ITAD/PlatPrices/Nintendo price APIs — the route and registry plumbing is
+    # what's under test here, not the import or refresh itself.
     definition = next(d for d in job_registry.list_jobs() if d.id == job_id)
 
     def fake_run(session_factory, report_progress=None):

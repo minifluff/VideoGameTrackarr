@@ -48,18 +48,29 @@ describe("JobsSection import jobs live on Integrations now", () => {
   it("does not render the Steam, GOG or Epic import cards — they moved to their Integrations sections", () => {
     // The list as the backend now returns it: the three import jobs are
     // listed=False, so the Jobs page never sees them.
-    jobsList = [
-      idleJob("resync_all"),
-      idleJob("gog_download"),
-      idleJob("players_fill"),
-      idleJob("itad_refresh"),
-    ];
+    jobsList = [idleJob("resync_all"), idleJob("gog_download"), idleJob("players_fill")];
 
     render(<JobsSection />);
 
     expect(screen.queryByText("Steam import")).not.toBeInTheDocument();
     expect(screen.queryByText("GOG Import")).not.toBeInTheDocument();
     expect(screen.queryByText("Epic Games Store import")).not.toBeInTheDocument();
+    expect(screen.getByText("GOG Download")).toBeInTheDocument();
+    expect(screen.getByText("Fill in player counts")).toBeInTheDocument();
+  });
+});
+
+describe("JobsSection price refresh jobs live on Integrations now", () => {
+  it("does not render the ITAD, PlatPrices or Nintendo refresh cards — they moved to their Integrations sections", () => {
+    // The list as the backend now returns it: the three refresh jobs are
+    // listed=False, so the Jobs page never sees them.
+    jobsList = [idleJob("resync_all"), idleJob("gog_download"), idleJob("players_fill")];
+
+    render(<JobsSection />);
+
+    expect(screen.queryByText("ITAD price refresh")).not.toBeInTheDocument();
+    expect(screen.queryByText("PlatPrices price refresh")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nintendo eShop price refresh")).not.toBeInTheDocument();
     expect(screen.getByText("GOG Download")).toBeInTheDocument();
     expect(screen.getByText("Fill in player counts")).toBeInTheDocument();
   });

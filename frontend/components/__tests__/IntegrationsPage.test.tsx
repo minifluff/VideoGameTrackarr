@@ -75,9 +75,10 @@ vi.mock("../../hooks/usePlaynite", () => ({
   useClearPlayniteCache: () => idleMutation(),
 }));
 
-// The Steam/GOG/Epic sections render their import job's JobCard, which reads
-// its job through the single-job status endpoint (the jobs list never
-// contains these jobs — they are listed=False) and runs jobs through these
+// The Steam/GOG/Epic sections render their import job's JobCard and the
+// ITAD/PlatPrices/Nintendo sections their price-refresh job's JobCard, which
+// read their jobs through the single-job status endpoint (the jobs list never
+// contains these jobs — they are listed=False) and run jobs through these
 // hooks (same mocks as JobsSection).
 let jobsList: JobSummary[] = [];
 vi.mock("../../hooks/useJobs", () => ({
@@ -147,7 +148,14 @@ describe("IntegrationsPage Steam sync platform picker", () => {
 
 describe("IntegrationsPage import job cards", () => {
   beforeEach(() => {
-    jobsList = [idleJob("steam_import"), idleJob("gog_import"), idleJob("epic_import")];
+    jobsList = [
+      idleJob("steam_import"),
+      idleJob("gog_import"),
+      idleJob("epic_import"),
+      idleJob("itad_refresh"),
+      idleJob("platprices_refresh"),
+      idleJob("nintendo_refresh"),
+    ];
   });
 
   it("renders the Steam import job card in the Steam section with its status and Run button", async () => {
@@ -166,15 +174,18 @@ describe("IntegrationsPage import job cards", () => {
     expect(
       screen.getByText(/Fetches your Steam library and matches it to your catalog/),
     ).toBeVisible();
-    // All three import cards stay mounted (Collapse never unmounts), so there
+    // All six job cards stay mounted (Collapse never unmounts), so there
     // is one Run button per card in section order — only Steam's is visible.
     // (ByText, unlike ByRole, also finds elements inside a hidden Collapse.)
     const runButtons = screen.getAllByText("Run now");
-    expect(runButtons).toHaveLength(3);
+    expect(runButtons).toHaveLength(6);
     expect(runButtons[0]).toBeVisible();
     expect(runButtons[1]).not.toBeVisible();
     expect(runButtons[2]).not.toBeVisible();
-    expect(screen.getAllByText("Idle")).toHaveLength(3);
+    expect(runButtons[3]).not.toBeVisible();
+    expect(runButtons[4]).not.toBeVisible();
+    expect(runButtons[5]).not.toBeVisible();
+    expect(screen.getAllByText("Idle")).toHaveLength(6);
   }, 20000);
 
   it("renders the GOG import job card in the GOG section with its status and Run button", async () => {
@@ -188,15 +199,18 @@ describe("IntegrationsPage import job cards", () => {
     expect(
       screen.getByText(/Fetches your GOG library and matches it to your catalog/),
     ).toBeVisible();
-    // All three import cards stay mounted (Collapse never unmounts), so there
+    // All six job cards stay mounted (Collapse never unmounts), so there
     // is one Run button per card in section order — only GOG's is visible.
     // (ByText, unlike ByRole, also finds elements inside a hidden Collapse.)
     const runButtons = screen.getAllByText("Run now");
-    expect(runButtons).toHaveLength(3);
+    expect(runButtons).toHaveLength(6);
     expect(runButtons[0]).not.toBeVisible();
     expect(runButtons[1]).toBeVisible();
     expect(runButtons[2]).not.toBeVisible();
-    expect(screen.getAllByText("Idle")).toHaveLength(3);
+    expect(runButtons[3]).not.toBeVisible();
+    expect(runButtons[4]).not.toBeVisible();
+    expect(runButtons[5]).not.toBeVisible();
+    expect(screen.getAllByText("Idle")).toHaveLength(6);
   }, 20000);
 
   it("renders no import job card when the job is absent from the list", () => {
@@ -206,6 +220,85 @@ describe("IntegrationsPage import job cards", () => {
     expect(screen.queryByText("Steam import")).not.toBeInTheDocument();
     expect(screen.queryByText("GOG Import")).not.toBeInTheDocument();
     expect(screen.queryByText("Epic Games Store import")).not.toBeInTheDocument();
+    expect(screen.queryByText("ITAD price refresh")).not.toBeInTheDocument();
+    expect(screen.queryByText("PlatPrices price refresh")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nintendo eShop price refresh")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Run now" })).not.toBeInTheDocument();
   });
+});
+
+describe("IntegrationsPage price refresh job cards", () => {
+  beforeEach(() => {
+    jobsList = [
+      idleJob("steam_import"),
+      idleJob("gog_import"),
+      idleJob("epic_import"),
+      idleJob("itad_refresh"),
+      idleJob("platprices_refresh"),
+      idleJob("nintendo_refresh"),
+    ];
+  });
+
+  it("renders the ITAD price refresh job card in the ITAD section with its status and Run button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    // Sections start folded; the ITAD section is the seventh expand button.
+    // Collapse keeps its children mounted while closed, so the card is in the
+    // document before expanding — just not visible.
+    expect(screen.getByText("ITAD price refresh")).toBeInTheDocument();
+    expect(screen.getByText("ITAD price refresh")).not.toBeVisible();
+
+    await user.click(screen.getAllByRole("button", { name: "Expand" })[6]);
+
+    await waitFor(() => expect(screen.getByText("ITAD price refresh")).toBeVisible());
+    expect(
+      screen.getByText(/Refreshes sale prices and historical lows for wishlisted/),
+    ).toBeVisible();
+    const runButtons = screen.getAllByText("Run now");
+    expect(runButtons).toHaveLength(6);
+    expect(runButtons[3]).toBeVisible();
+    expect(runButtons[0]).not.toBeVisible();
+    expect(runButtons[4]).not.toBeVisible();
+    expect(runButtons[5]).not.toBeVisible();
+    expect(screen.getAllByText("Idle")).toHaveLength(6);
+  }, 20000);
+
+  it("renders the PlatPrices price refresh job card in the PlatPrices section with its status and Run button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    // Sections start folded; the PlatPrices section is the eighth expand button.
+    await user.click(screen.getAllByRole("button", { name: "Expand" })[7]);
+
+    await waitFor(() => expect(screen.getByText("PlatPrices price refresh")).toBeVisible());
+    expect(
+      screen.getByText(/Refreshes sale prices for wishlisted PlayStation games/),
+    ).toBeVisible();
+    const runButtons = screen.getAllByText("Run now");
+    expect(runButtons).toHaveLength(6);
+    expect(runButtons[4]).toBeVisible();
+    expect(runButtons[3]).not.toBeVisible();
+    expect(runButtons[5]).not.toBeVisible();
+    expect(screen.getAllByText("Idle")).toHaveLength(6);
+  }, 20000);
+
+  it("renders the Nintendo price refresh job card in the Nintendo section with its status and Run button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    // Sections start folded; the Nintendo section is the ninth expand button.
+    await user.click(screen.getAllByRole("button", { name: "Expand" })[8]);
+
+    await waitFor(() => expect(screen.getByText("Nintendo eShop price refresh")).toBeVisible());
+    expect(
+      screen.getByText(/Refreshes sale prices for wishlisted Switch games/),
+    ).toBeVisible();
+    const runButtons = screen.getAllByText("Run now");
+    expect(runButtons).toHaveLength(6);
+    expect(runButtons[5]).toBeVisible();
+    expect(runButtons[3]).not.toBeVisible();
+    expect(runButtons[4]).not.toBeVisible();
+    expect(screen.getAllByText("Idle")).toHaveLength(6);
+  }, 20000);
 });

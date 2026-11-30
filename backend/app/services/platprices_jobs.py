@@ -122,4 +122,4 @@ async def _refresh(db: Session, report_progress: Callable[[int, int], None]) -> 
         await client.aclose()
 
 
-DEFINITION_PLATPRICES_REFRESH = JobDefinition(id=JOB_PLATPRICES_REFRESH, run=run)
+DEFINITION_PLATPRICES_REFRESH = JobDefinition(id=JOB_PLATPRICES_REFRESH, run=run, listed=False)

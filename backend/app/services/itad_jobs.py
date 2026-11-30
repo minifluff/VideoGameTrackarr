@@ -99,4 +99,4 @@ async def _refresh(db: Session, report_progress: Callable[[int, int], None]) -> 
         await client.aclose()
 
 
-DEFINITION_ITAD_REFRESH = JobDefinition(id=JOB_ITAD_REFRESH, run=run)
+DEFINITION_ITAD_REFRESH = JobDefinition(id=JOB_ITAD_REFRESH, run=run, listed=False)
