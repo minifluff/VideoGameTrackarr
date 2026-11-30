@@ -13,6 +13,14 @@ export interface AppearanceSettings {
   hideInsightsMenu: boolean;
   hideDisplayModeMenu: boolean;
   hidePublicCollectionMenu: boolean;
+  hideGameDetailsAbout: boolean;
+  hideGameDetailsTags: boolean;
+  hideGameDetailsLibrary: boolean;
+  hideGameDetailsPlayers: boolean;
+  hideGameDetailsAddons: boolean;
+  hideGameDetailsProgress: boolean;
+  hideGameDetailsGuides: boolean;
+  hideGameDetailsNotes: boolean;
   startPage: string;
 }
 

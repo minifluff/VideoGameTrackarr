@@ -121,8 +121,8 @@ export function getNavDestinations(t: TFunction, options?: NavDestinationOptions
         { to: "/settings/platforms", label: t("nav.platformManager"), icon: <GamesIcon /> },
         { to: "/settings/jobs", label: t("nav.jobs"), icon: <RefreshIcon /> },
         {
-          to: "/settings/local-player-counts",
-          label: t("nav.localPlayerCounts"),
+          to: "/settings/game-details",
+          label: t("nav.gameDetailsSettings"),
           icon: <GroupsOutlinedIcon />,
         },
         { to: "/settings/integrations", label: t("nav.integrations"), icon: <CableIcon /> },

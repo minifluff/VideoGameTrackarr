@@ -297,6 +297,11 @@ export const localPlayerCountsSettingsCrumbs: CrumbsFn = (_params, t) => [
   { label: t("nav.localPlayerCounts") },
 ];
 
+export const gameDetailsSettingsCrumbs: CrumbsFn = (_params, t) => [
+  { label: t("nav.settings"), to: "/settings" },
+  { label: t("nav.gameDetailsSettings") },
+];
+
 export const removeGamesCrumbs: CrumbsFn = (_params, t) => [
   { label: t("nav.settings"), to: "/settings" },
   { label: t("nav.removeGames") },

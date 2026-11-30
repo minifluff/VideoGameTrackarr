@@ -76,6 +76,7 @@
     "gogSync": "GOG Sync",
     "epicSync": "Synchronisation Epic Store",
     "localPlayerCounts": "Joueurs en local",
+    "gameDetailsSettings": "Game Details Settings",
     "gogTab": "GOG",
     "epicTab": "Epic",
     "integrationSync": "Integration Sync",
@@ -720,6 +721,21 @@
       "lookUpAgainHelp": "Lance la tâche aussi pour les jeux déjà complétés, au cas où PCGamingWiki ou la boutique Steam aurait changé. Un jeu introuvable cette fois perd son ancien nombre.",
       "lookUpAgain": "Tout rechercher à nouveau",
       "lookUpAgainError": "Impossible de lancer la recherche. Veuillez réessayer."
+    },
+    "gameDetails": {
+      "title": "Game Details Settings",
+      "sectionsHeading": "Sections",
+      "sectionsHelp": "Choose which sections show on a game's details page. A hidden section is not shown at all.",
+      "hideAbout": "Hide About",
+      "hideTags": "Hide Tags",
+      "hideLibrary": "Hide Your Library",
+      "hidePlayers": "Hide Players",
+      "hideAddons": "Hide Add-ons",
+      "hideProgress": "Hide Progress",
+      "hideGuides": "Hide Guides & Cheats",
+      "hideNotes": "Hide Notes",
+      "saved": "Section visibility saved.",
+      "saveError": "Couldn't save section visibility. Please try again."
     },
     "emulation": {
       "description": "Certains systèmes ont besoin du BIOS de la console pour jouer dans le navigateur. Envoyez-le ici une fois et tous les jeux de ce système pourront l'utiliser.",

@@ -36,6 +36,14 @@ def update_appearance(
         hide_insights_menu=body.hide_insights_menu,
         hide_display_mode_menu=body.hide_display_mode_menu,
         hide_public_collection_menu=body.hide_public_collection_menu,
+        hide_game_details_about=body.hide_game_details_about,
+        hide_game_details_tags=body.hide_game_details_tags,
+        hide_game_details_library=body.hide_game_details_library,
+        hide_game_details_players=body.hide_game_details_players,
+        hide_game_details_addons=body.hide_game_details_addons,
+        hide_game_details_progress=body.hide_game_details_progress,
+        hide_game_details_guides=body.hide_game_details_guides,
+        hide_game_details_notes=body.hide_game_details_notes,
         start_page=body.start_page,
     )
     return AppearanceSettingsResponse(**settings)

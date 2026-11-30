@@ -19,6 +19,14 @@ HIDE_ACHIEVEMENTS_KEY = "appearance.hide_achievements_menu"
 HIDE_INSIGHTS_KEY = "appearance.hide_insights_menu"
 HIDE_DISPLAY_MODE_KEY = "appearance.hide_display_mode_menu"
 HIDE_PUBLIC_COLLECTION_KEY = "appearance.hide_public_collection_menu"
+HIDE_GAME_DETAILS_ABOUT_KEY = "game_details.hide_about"
+HIDE_GAME_DETAILS_TAGS_KEY = "game_details.hide_tags"
+HIDE_GAME_DETAILS_LIBRARY_KEY = "game_details.hide_library"
+HIDE_GAME_DETAILS_PLAYERS_KEY = "game_details.hide_players"
+HIDE_GAME_DETAILS_ADDONS_KEY = "game_details.hide_addons"
+HIDE_GAME_DETAILS_PROGRESS_KEY = "game_details.hide_progress"
+HIDE_GAME_DETAILS_GUIDES_KEY = "game_details.hide_guides"
+HIDE_GAME_DETAILS_NOTES_KEY = "game_details.hide_notes"
 START_PAGE_KEY = "appearance.start_page"
 
 # The starting page must be a top-level destination — Settings is excluded, so a
@@ -65,6 +73,22 @@ def get_appearance(db: Session) -> dict[str, str | float | bool]:
         "hide_display_mode_menu": _get_value(db, HIDE_DISPLAY_MODE_KEY, "false") == "true",
         "hide_public_collection_menu": _get_value(db, HIDE_PUBLIC_COLLECTION_KEY, "false")
         == "true",
+        "hide_game_details_about": _get_value(db, HIDE_GAME_DETAILS_ABOUT_KEY, "false")
+        == "true",
+        "hide_game_details_tags": _get_value(db, HIDE_GAME_DETAILS_TAGS_KEY, "false")
+        == "true",
+        "hide_game_details_library": _get_value(db, HIDE_GAME_DETAILS_LIBRARY_KEY, "false")
+        == "true",
+        "hide_game_details_players": _get_value(db, HIDE_GAME_DETAILS_PLAYERS_KEY, "false")
+        == "true",
+        "hide_game_details_addons": _get_value(db, HIDE_GAME_DETAILS_ADDONS_KEY, "false")
+        == "true",
+        "hide_game_details_progress": _get_value(db, HIDE_GAME_DETAILS_PROGRESS_KEY, "false")
+        == "true",
+        "hide_game_details_guides": _get_value(db, HIDE_GAME_DETAILS_GUIDES_KEY, "false")
+        == "true",
+        "hide_game_details_notes": _get_value(db, HIDE_GAME_DETAILS_NOTES_KEY, "false")
+        == "true",
         "start_page": start_page,
     }
 
@@ -83,6 +107,14 @@ def update_appearance(
     hide_insights_menu: bool | None = None,
     hide_display_mode_menu: bool | None = None,
     hide_public_collection_menu: bool | None = None,
+    hide_game_details_about: bool | None = None,
+    hide_game_details_tags: bool | None = None,
+    hide_game_details_library: bool | None = None,
+    hide_game_details_players: bool | None = None,
+    hide_game_details_addons: bool | None = None,
+    hide_game_details_progress: bool | None = None,
+    hide_game_details_guides: bool | None = None,
+    hide_game_details_notes: bool | None = None,
     start_page: str | None = None,
 ) -> dict[str, str | float | bool]:
     if accent_color is not None:
@@ -111,6 +143,40 @@ def update_appearance(
     if hide_public_collection_menu is not None:
         _set_value(
             db, HIDE_PUBLIC_COLLECTION_KEY, "true" if hide_public_collection_menu else "false"
+        )
+    if hide_game_details_about is not None:
+        _set_value(
+            db, HIDE_GAME_DETAILS_ABOUT_KEY, "true" if hide_game_details_about else "false"
+        )
+    if hide_game_details_tags is not None:
+        _set_value(
+            db, HIDE_GAME_DETAILS_TAGS_KEY, "true" if hide_game_details_tags else "false"
+        )
+    if hide_game_details_library is not None:
+        _set_value(
+            db, HIDE_GAME_DETAILS_LIBRARY_KEY, "true" if hide_game_details_library else "false"
+        )
+    if hide_game_details_players is not None:
+        _set_value(
+            db, HIDE_GAME_DETAILS_PLAYERS_KEY, "true" if hide_game_details_players else "false"
+        )
+    if hide_game_details_addons is not None:
+        _set_value(
+            db, HIDE_GAME_DETAILS_ADDONS_KEY, "true" if hide_game_details_addons else "false"
+        )
+    if hide_game_details_progress is not None:
+        _set_value(
+            db,
+            HIDE_GAME_DETAILS_PROGRESS_KEY,
+            "true" if hide_game_details_progress else "false",
+        )
+    if hide_game_details_guides is not None:
+        _set_value(
+            db, HIDE_GAME_DETAILS_GUIDES_KEY, "true" if hide_game_details_guides else "false"
+        )
+    if hide_game_details_notes is not None:
+        _set_value(
+            db, HIDE_GAME_DETAILS_NOTES_KEY, "true" if hide_game_details_notes else "false"
         )
     if start_page is not None and start_page in START_PAGES:
         _set_value(db, START_PAGE_KEY, start_page)

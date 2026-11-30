@@ -48,8 +48,8 @@ const PlatformsPage = lazy(() => import("./components/PlatformsPage"));
 const About = lazy(() => import("./components/About"));
 const EmulationPage = lazy(() => import("./components/EmulationPage"));
 const JobsPage = lazy(() => import("./components/JobsPage"));
-const LocalPlayerCountsSettingsPage = lazy(
-  () => import("./components/LocalPlayerCountsSettingsPage")
+const GameDetailsSettingsPage = lazy(
+  () => import("./components/GameDetailsSettingsPage")
 );
 const PublicGameDetailsPage = lazy(() => import("./components/PublicGameDetailsPage"));
 const PublicGamesListPage = lazy(() => import("./components/PublicGamesListPage"));
@@ -108,7 +108,7 @@ import {
   seriesCrumbs,
   settingsCrumbs,
   syncCrumbs,
-  localPlayerCountsSettingsCrumbs,
+  gameDetailsSettingsCrumbs,
   removeGamesCrumbs,
   playniteSyncCrumbs,
   tagManagerCrumbs,
@@ -332,9 +332,15 @@ const router = createBrowserRouter([
             element: <Navigate to="/settings/sync?tab=epic" replace />,
           },
           {
+            path: "/settings/game-details",
+            element: <GameDetailsSettingsPage />,
+            handle: { crumbs: gameDetailsSettingsCrumbs },
+          },
+          {
+            // Old per-section route now lands on the Game Details page, which
+            // holds the player-counts content below the section toggles.
             path: "/settings/local-player-counts",
-            element: <LocalPlayerCountsSettingsPage />,
-            handle: { crumbs: localPlayerCountsSettingsCrumbs },
+            element: <Navigate to="/settings/game-details" replace />,
           },
           {
             path: "/settings/remove-games",

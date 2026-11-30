@@ -16,6 +16,14 @@ class AppearanceSettingsResponse(CamelModel):
     hide_insights_menu: bool
     hide_display_mode_menu: bool
     hide_public_collection_menu: bool
+    hide_game_details_about: bool
+    hide_game_details_tags: bool
+    hide_game_details_library: bool
+    hide_game_details_players: bool
+    hide_game_details_addons: bool
+    hide_game_details_progress: bool
+    hide_game_details_guides: bool
+    hide_game_details_notes: bool
     start_page: str
 
 
@@ -32,4 +40,12 @@ class AppearanceSettingsUpdate(CamelModel):
     hide_insights_menu: bool | None = None
     hide_display_mode_menu: bool | None = None
     hide_public_collection_menu: bool | None = None
+    hide_game_details_about: bool | None = None
+    hide_game_details_tags: bool | None = None
+    hide_game_details_library: bool | None = None
+    hide_game_details_players: bool | None = None
+    hide_game_details_addons: bool | None = None
+    hide_game_details_progress: bool | None = None
+    hide_game_details_guides: bool | None = None
+    hide_game_details_notes: bool | None = None
     start_page: str | None = Field(default=None, max_length=64)

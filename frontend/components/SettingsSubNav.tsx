@@ -11,7 +11,7 @@ const SUB_NAV_ITEMS = [
   { to: "/settings/tags", labelKey: "nav.tagManager" },
   { to: "/settings/platforms", labelKey: "nav.platformManager" },
   { to: "/settings/jobs", labelKey: "nav.jobs" },
-  { to: "/settings/local-player-counts", labelKey: "nav.localPlayerCounts" },
+  { to: "/settings/game-details", labelKey: "nav.gameDetailsSettings" },
   { to: "/settings/integrations", labelKey: "nav.integrations" },
   { to: "/settings/emulation", labelKey: "nav.emulation" },
   // Separate from the rest — this is the one item here that isn't app configuration, it's

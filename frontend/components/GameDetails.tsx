@@ -12,6 +12,7 @@ import { useCreateNote, useDeleteNote, useNotes, useUpdateNote } from "../hooks/
 import { usePlatforms } from "../hooks/usePlatforms";
 import { useRegions } from "../hooks/useRegions";
 import { useAttachTag, useDetachTag } from "../hooks/useTags";
+import { useAppearance } from "../theme/AppearanceProvider";
 import { gameIdentifier } from "../utils/identifiers";
 import GameAboutSection from "./GameAboutSection";
 import GameActionButtons from "./GameActionButtons";
@@ -56,6 +57,19 @@ const GameDetails = () => {
   const createNote = useCreateNote(gameId);
   const updateNote = useUpdateNote(gameId);
   const deleteNote = useDeleteNote(gameId);
+  // A hidden section renders nothing — no placeholder, no empty card. The
+  // flags come from the same appearance settings the Settings → Game Details
+  // toggles save, so the page follows a toggle without a reload.
+  const {
+    hideGameDetailsAbout,
+    hideGameDetailsTags,
+    hideGameDetailsLibrary,
+    hideGameDetailsPlayers,
+    hideGameDetailsAddons,
+    hideGameDetailsProgress,
+    hideGameDetailsGuides,
+    hideGameDetailsNotes,
+  } = useAppearance();
 
   // Replaces the old tab-based deep links (e.g. jumping straight to the Actions tab) —
   // deferred to the next paint via requestAnimationFrame so the layout above the target
@@ -140,10 +154,12 @@ const GameDetails = () => {
       </Grid>
       <Grid size={{ xs: 12, md: 9 }}>
         <Stack spacing={3}>
-          <Card id="about" sx={sectionCardSx}>
-            <GameAboutSection game={game} />
-          </Card>
-          {!isAutoDiscovered ? (
+          {!hideGameDetailsAbout ? (
+            <Card id="about" sx={sectionCardSx}>
+              <GameAboutSection game={game} />
+            </Card>
+          ) : null}
+          {!hideGameDetailsTags && !isAutoDiscovered ? (
             <Card id="tags" sx={sectionCardSx}>
               <TagsSection
                 tags={game.tags}
@@ -152,7 +168,7 @@ const GameDetails = () => {
               />
             </Card>
           ) : null}
-          {!isAutoDiscovered ? (
+          {!hideGameDetailsLibrary && !isAutoDiscovered ? (
             <Card id="library" sx={sectionCardSx}>
               <GameLibrarySection
                 gameId={gameId}
@@ -165,17 +181,17 @@ const GameDetails = () => {
               />
             </Card>
           ) : null}
-          {!isAutoDiscovered ? (
+          {!hideGameDetailsPlayers && !isAutoDiscovered ? (
             <Card id="players" sx={sectionCardSx}>
               <PlayersSection {...game} />
             </Card>
           ) : null}
-          {!hasParentGame ? (
+          {!hideGameDetailsAddons && !hasParentGame ? (
             <Card id="addons" sx={sectionCardSx}>
               <GameAddonsSection addons={addons} onAddonClick={handleAddonClick} />
             </Card>
           ) : null}
-          {!hasParentGame && !isAutoDiscovered ? (
+          {!hideGameDetailsProgress && !hasParentGame && !isAutoDiscovered ? (
             <Card id="progress" sx={sectionCardSx}>
               <GameProgressSection
                 gameId={gameId}
@@ -185,12 +201,12 @@ const GameDetails = () => {
               />
             </Card>
           ) : null}
-          {!isAutoDiscovered ? (
+          {!hideGameDetailsGuides && !isAutoDiscovered ? (
             <Card id="guides" sx={sectionCardSx}>
               <GuidesCheatsSection gameId={gameId} libraryItems={libraryItems} gamePlatforms={game.platforms} />
             </Card>
           ) : null}
-          {!isAutoDiscovered ? (
+          {!hideGameDetailsNotes && !isAutoDiscovered ? (
             <Card id="notes" sx={sectionCardSx}>
               <NotesSection
                 notes={notes}

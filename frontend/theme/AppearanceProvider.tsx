@@ -47,6 +47,22 @@ interface AppearanceContextValue {
   setHideDisplayModeMenu: (hide: boolean) => void;
   hidePublicCollectionMenu: boolean;
   setHidePublicCollectionMenu: (hide: boolean) => void;
+  hideGameDetailsAbout: boolean;
+  setHideGameDetailsAbout: (hide: boolean) => void;
+  hideGameDetailsTags: boolean;
+  setHideGameDetailsTags: (hide: boolean) => void;
+  hideGameDetailsLibrary: boolean;
+  setHideGameDetailsLibrary: (hide: boolean) => void;
+  hideGameDetailsPlayers: boolean;
+  setHideGameDetailsPlayers: (hide: boolean) => void;
+  hideGameDetailsAddons: boolean;
+  setHideGameDetailsAddons: (hide: boolean) => void;
+  hideGameDetailsProgress: boolean;
+  setHideGameDetailsProgress: (hide: boolean) => void;
+  hideGameDetailsGuides: boolean;
+  setHideGameDetailsGuides: (hide: boolean) => void;
+  hideGameDetailsNotes: boolean;
+  setHideGameDetailsNotes: (hide: boolean) => void;
   startPage: StartPage;
   setStartPage: (page: StartPage) => void;
   resetAppearance: () => void;
@@ -77,6 +93,22 @@ const AppearanceContext = createContext<AppearanceContextValue>({
   setHideDisplayModeMenu: () => {},
   hidePublicCollectionMenu: false,
   setHidePublicCollectionMenu: () => {},
+  hideGameDetailsAbout: false,
+  setHideGameDetailsAbout: () => {},
+  hideGameDetailsTags: false,
+  setHideGameDetailsTags: () => {},
+  hideGameDetailsLibrary: false,
+  setHideGameDetailsLibrary: () => {},
+  hideGameDetailsPlayers: false,
+  setHideGameDetailsPlayers: () => {},
+  hideGameDetailsAddons: false,
+  setHideGameDetailsAddons: () => {},
+  hideGameDetailsProgress: false,
+  setHideGameDetailsProgress: () => {},
+  hideGameDetailsGuides: false,
+  setHideGameDetailsGuides: () => {},
+  hideGameDetailsNotes: false,
+  setHideGameDetailsNotes: () => {},
   startPage: DEFAULT_START_PAGE,
   setStartPage: () => {},
   resetAppearance: () => {},
@@ -96,6 +128,14 @@ const HIDE_ACHIEVEMENTS_STORAGE_KEY = "vgt.hideAchievementsMenu";
 const HIDE_INSIGHTS_STORAGE_KEY = "vgt.hideInsightsMenu";
 const HIDE_DISPLAY_MODE_STORAGE_KEY = "vgt.hideDisplayModeMenu";
 const HIDE_PUBLIC_COLLECTION_STORAGE_KEY = "vgt.hidePublicCollectionMenu";
+const HIDE_GAME_DETAILS_ABOUT_STORAGE_KEY = "vgt.hideGameDetailsAbout";
+const HIDE_GAME_DETAILS_TAGS_STORAGE_KEY = "vgt.hideGameDetailsTags";
+const HIDE_GAME_DETAILS_LIBRARY_STORAGE_KEY = "vgt.hideGameDetailsLibrary";
+const HIDE_GAME_DETAILS_PLAYERS_STORAGE_KEY = "vgt.hideGameDetailsPlayers";
+const HIDE_GAME_DETAILS_ADDONS_STORAGE_KEY = "vgt.hideGameDetailsAddons";
+const HIDE_GAME_DETAILS_PROGRESS_STORAGE_KEY = "vgt.hideGameDetailsProgress";
+const HIDE_GAME_DETAILS_GUIDES_STORAGE_KEY = "vgt.hideGameDetailsGuides";
+const HIDE_GAME_DETAILS_NOTES_STORAGE_KEY = "vgt.hideGameDetailsNotes";
 const START_PAGE_STORAGE_KEY = "vgt.startPage";
 
 const HEX_PATTERN = /^#[0-9a-fA-F]{6}$/;
@@ -213,6 +253,30 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
   const [hidePublicCollectionMenu, setHidePublicCollectionMenuState] = useState<boolean>(() =>
     readStoredHideMenu(HIDE_PUBLIC_COLLECTION_STORAGE_KEY)
   );
+  const [hideGameDetailsAbout, setHideGameDetailsAboutState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_GAME_DETAILS_ABOUT_STORAGE_KEY)
+  );
+  const [hideGameDetailsTags, setHideGameDetailsTagsState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_GAME_DETAILS_TAGS_STORAGE_KEY)
+  );
+  const [hideGameDetailsLibrary, setHideGameDetailsLibraryState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_GAME_DETAILS_LIBRARY_STORAGE_KEY)
+  );
+  const [hideGameDetailsPlayers, setHideGameDetailsPlayersState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_GAME_DETAILS_PLAYERS_STORAGE_KEY)
+  );
+  const [hideGameDetailsAddons, setHideGameDetailsAddonsState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_GAME_DETAILS_ADDONS_STORAGE_KEY)
+  );
+  const [hideGameDetailsProgress, setHideGameDetailsProgressState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_GAME_DETAILS_PROGRESS_STORAGE_KEY)
+  );
+  const [hideGameDetailsGuides, setHideGameDetailsGuidesState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_GAME_DETAILS_GUIDES_STORAGE_KEY)
+  );
+  const [hideGameDetailsNotes, setHideGameDetailsNotesState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_GAME_DETAILS_NOTES_STORAGE_KEY)
+  );
   const [startPage, setStartPageState] = useState<StartPage>(readStoredStartPage);
   const [loadedFromServer, setLoadedFromServer] = useState(false);
 
@@ -281,6 +345,56 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
             String(settings.hidePublicCollectionMenu)
           );
         }
+        // One guard per flag: the endpoint gains these fields in the same
+        // release, so an older server response simply leaves the default.
+        const gameDetailsFlags = [
+          {
+            value: settings.hideGameDetailsAbout,
+            set: setHideGameDetailsAboutState,
+            key: HIDE_GAME_DETAILS_ABOUT_STORAGE_KEY,
+          },
+          {
+            value: settings.hideGameDetailsTags,
+            set: setHideGameDetailsTagsState,
+            key: HIDE_GAME_DETAILS_TAGS_STORAGE_KEY,
+          },
+          {
+            value: settings.hideGameDetailsLibrary,
+            set: setHideGameDetailsLibraryState,
+            key: HIDE_GAME_DETAILS_LIBRARY_STORAGE_KEY,
+          },
+          {
+            value: settings.hideGameDetailsPlayers,
+            set: setHideGameDetailsPlayersState,
+            key: HIDE_GAME_DETAILS_PLAYERS_STORAGE_KEY,
+          },
+          {
+            value: settings.hideGameDetailsAddons,
+            set: setHideGameDetailsAddonsState,
+            key: HIDE_GAME_DETAILS_ADDONS_STORAGE_KEY,
+          },
+          {
+            value: settings.hideGameDetailsProgress,
+            set: setHideGameDetailsProgressState,
+            key: HIDE_GAME_DETAILS_PROGRESS_STORAGE_KEY,
+          },
+          {
+            value: settings.hideGameDetailsGuides,
+            set: setHideGameDetailsGuidesState,
+            key: HIDE_GAME_DETAILS_GUIDES_STORAGE_KEY,
+          },
+          {
+            value: settings.hideGameDetailsNotes,
+            set: setHideGameDetailsNotesState,
+            key: HIDE_GAME_DETAILS_NOTES_STORAGE_KEY,
+          },
+        ] as const;
+        for (const flag of gameDetailsFlags) {
+          if (typeof flag.value === "boolean") {
+            flag.set(flag.value);
+            localStorage.setItem(flag.key, String(flag.value));
+          }
+        }
         if (typeof settings.startPage === "string" && isValidStartPage(settings.startPage)) {
           setStartPageState(settings.startPage);
           localStorage.setItem(START_PAGE_STORAGE_KEY, settings.startPage);
@@ -306,6 +420,14 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     hideInsightsMenu?: boolean;
     hideDisplayModeMenu?: boolean;
     hidePublicCollectionMenu?: boolean;
+    hideGameDetailsAbout?: boolean;
+    hideGameDetailsTags?: boolean;
+    hideGameDetailsLibrary?: boolean;
+    hideGameDetailsPlayers?: boolean;
+    hideGameDetailsAddons?: boolean;
+    hideGameDetailsProgress?: boolean;
+    hideGameDetailsGuides?: boolean;
+    hideGameDetailsNotes?: boolean;
     startPage?: StartPage;
   }) => {
     if (!loadedFromServer) return; // don't overwrite server before we've loaded
@@ -397,6 +519,56 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     persist({ hidePublicCollectionMenu: hide });
   };
 
+  // One setter per Game Details section, same shape as the hide-menu setters
+  // above: local state + localStorage now, server persist fire-and-forget.
+  const setHideGameDetailsAbout = (hide: boolean) => {
+    setHideGameDetailsAboutState(hide);
+    localStorage.setItem(HIDE_GAME_DETAILS_ABOUT_STORAGE_KEY, String(hide));
+    persist({ hideGameDetailsAbout: hide });
+  };
+
+  const setHideGameDetailsTags = (hide: boolean) => {
+    setHideGameDetailsTagsState(hide);
+    localStorage.setItem(HIDE_GAME_DETAILS_TAGS_STORAGE_KEY, String(hide));
+    persist({ hideGameDetailsTags: hide });
+  };
+
+  const setHideGameDetailsLibrary = (hide: boolean) => {
+    setHideGameDetailsLibraryState(hide);
+    localStorage.setItem(HIDE_GAME_DETAILS_LIBRARY_STORAGE_KEY, String(hide));
+    persist({ hideGameDetailsLibrary: hide });
+  };
+
+  const setHideGameDetailsPlayers = (hide: boolean) => {
+    setHideGameDetailsPlayersState(hide);
+    localStorage.setItem(HIDE_GAME_DETAILS_PLAYERS_STORAGE_KEY, String(hide));
+    persist({ hideGameDetailsPlayers: hide });
+  };
+
+  const setHideGameDetailsAddons = (hide: boolean) => {
+    setHideGameDetailsAddonsState(hide);
+    localStorage.setItem(HIDE_GAME_DETAILS_ADDONS_STORAGE_KEY, String(hide));
+    persist({ hideGameDetailsAddons: hide });
+  };
+
+  const setHideGameDetailsProgress = (hide: boolean) => {
+    setHideGameDetailsProgressState(hide);
+    localStorage.setItem(HIDE_GAME_DETAILS_PROGRESS_STORAGE_KEY, String(hide));
+    persist({ hideGameDetailsProgress: hide });
+  };
+
+  const setHideGameDetailsGuides = (hide: boolean) => {
+    setHideGameDetailsGuidesState(hide);
+    localStorage.setItem(HIDE_GAME_DETAILS_GUIDES_STORAGE_KEY, String(hide));
+    persist({ hideGameDetailsGuides: hide });
+  };
+
+  const setHideGameDetailsNotes = (hide: boolean) => {
+    setHideGameDetailsNotesState(hide);
+    localStorage.setItem(HIDE_GAME_DETAILS_NOTES_STORAGE_KEY, String(hide));
+    persist({ hideGameDetailsNotes: hide });
+  };
+
   const setStartPage = (page: StartPage) => {
     if (!isValidStartPage(page)) return;
     setStartPageState(page);
@@ -417,6 +589,14 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     setHideInsightsMenuState(false);
     setHideDisplayModeMenuState(false);
     setHidePublicCollectionMenuState(false);
+    setHideGameDetailsAboutState(false);
+    setHideGameDetailsTagsState(false);
+    setHideGameDetailsLibraryState(false);
+    setHideGameDetailsPlayersState(false);
+    setHideGameDetailsAddonsState(false);
+    setHideGameDetailsProgressState(false);
+    setHideGameDetailsGuidesState(false);
+    setHideGameDetailsNotesState(false);
     setStartPageState(DEFAULT_START_PAGE);
     localStorage.removeItem(ACCENT_STORAGE_KEY);
     localStorage.removeItem(TITLE_STORAGE_KEY);
@@ -430,6 +610,14 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     localStorage.removeItem(HIDE_INSIGHTS_STORAGE_KEY);
     localStorage.removeItem(HIDE_DISPLAY_MODE_STORAGE_KEY);
     localStorage.removeItem(HIDE_PUBLIC_COLLECTION_STORAGE_KEY);
+    localStorage.removeItem(HIDE_GAME_DETAILS_ABOUT_STORAGE_KEY);
+    localStorage.removeItem(HIDE_GAME_DETAILS_TAGS_STORAGE_KEY);
+    localStorage.removeItem(HIDE_GAME_DETAILS_LIBRARY_STORAGE_KEY);
+    localStorage.removeItem(HIDE_GAME_DETAILS_PLAYERS_STORAGE_KEY);
+    localStorage.removeItem(HIDE_GAME_DETAILS_ADDONS_STORAGE_KEY);
+    localStorage.removeItem(HIDE_GAME_DETAILS_PROGRESS_STORAGE_KEY);
+    localStorage.removeItem(HIDE_GAME_DETAILS_GUIDES_STORAGE_KEY);
+    localStorage.removeItem(HIDE_GAME_DETAILS_NOTES_STORAGE_KEY);
     localStorage.removeItem(START_PAGE_STORAGE_KEY);
     persist({
       accentColor: SEED_COLOR_HEX,
@@ -444,6 +632,14 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
       hideInsightsMenu: false,
       hideDisplayModeMenu: false,
       hidePublicCollectionMenu: false,
+      hideGameDetailsAbout: false,
+      hideGameDetailsTags: false,
+      hideGameDetailsLibrary: false,
+      hideGameDetailsPlayers: false,
+      hideGameDetailsAddons: false,
+      hideGameDetailsProgress: false,
+      hideGameDetailsGuides: false,
+      hideGameDetailsNotes: false,
       startPage: DEFAULT_START_PAGE,
     });
   };
@@ -487,6 +683,22 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
         setHideDisplayModeMenu,
         hidePublicCollectionMenu,
         setHidePublicCollectionMenu,
+        hideGameDetailsAbout,
+        setHideGameDetailsAbout,
+        hideGameDetailsTags,
+        setHideGameDetailsTags,
+        hideGameDetailsLibrary,
+        setHideGameDetailsLibrary,
+        hideGameDetailsPlayers,
+        setHideGameDetailsPlayers,
+        hideGameDetailsAddons,
+        setHideGameDetailsAddons,
+        hideGameDetailsProgress,
+        setHideGameDetailsProgress,
+        hideGameDetailsGuides,
+        setHideGameDetailsGuides,
+        hideGameDetailsNotes,
+        setHideGameDetailsNotes,
         startPage,
         setStartPage,
         resetAppearance,

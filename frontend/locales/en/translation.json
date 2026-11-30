@@ -76,6 +76,7 @@
     "gogSync": "GOG Sync",
     "epicSync": "Epic Store Sync",
     "localPlayerCounts": "Local Player Counts",
+    "gameDetailsSettings": "Game Details Settings",
     "gogTab": "GOG",
     "epicTab": "Epic",
     "integrationSync": "Integration Sync",
@@ -720,6 +721,21 @@
       "lookUpAgainHelp": "Runs the job for the games already filled in too, in case PCGamingWiki or the Steam store has changed. A game found nowhere this time loses its old count.",
       "lookUpAgain": "Look them all up again",
       "lookUpAgainError": "Couldn't start the lookup. Please try again."
+    },
+    "gameDetails": {
+      "title": "Game Details Settings",
+      "sectionsHeading": "Sections",
+      "sectionsHelp": "Choose which sections show on a game's details page. A hidden section is not shown at all.",
+      "hideAbout": "Hide About",
+      "hideTags": "Hide Tags",
+      "hideLibrary": "Hide Your Library",
+      "hidePlayers": "Hide Players",
+      "hideAddons": "Hide Add-ons",
+      "hideProgress": "Hide Progress",
+      "hideGuides": "Hide Guides & Cheats",
+      "hideNotes": "Hide Notes",
+      "saved": "Section visibility saved.",
+      "saveError": "Couldn't save section visibility. Please try again."
     },
     "emulation": {
       "description": "Some systems need the console's BIOS to play in the browser. Upload them here once and every game on that system can use them.",
