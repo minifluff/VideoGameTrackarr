@@ -55,7 +55,7 @@ import {
   useUnlinkSteamEntry,
   useUnlinkSteamWishlistEntry,
 } from "../hooks/useIntegrations";
-import { useJobsList, useInvalidateOnJobFinish, useRunJob } from "../hooks/useJobs";
+import { useInvalidateOnJobFinish, useJobStatus, useRunJob } from "../hooks/useJobs";
 import { useSessionState } from "../hooks/useSessionState";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import ConfirmDialog from "./ConfirmDialog";
@@ -169,7 +169,7 @@ const SteamSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const unignoreWishlistEntry = useUnignoreSteamWishlistEntry();
   const unlinkEntry = useUnlinkSteamEntry();
   const unlinkWishlistEntry = useUnlinkSteamWishlistEntry();
-  const { data: jobs } = useJobsList();
+  const { data: importJob } = useJobStatus(STEAM_IMPORT_JOB_ID);
   const runJob = useRunJob();
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -186,13 +186,12 @@ const SteamSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const [sortBy, setSortBy] = useSessionState<"name" | "steamStatus" | "steamPlaytime" | "vgtPlaytime" | "vgtStatus">("steamSync.sortBy", "name");
   const [sortDirection, setSortDirection] = useSessionState<"asc" | "desc">("steamSync.sortDirection", "asc");
 
-  const importJob = jobs?.find((job) => job.id === STEAM_IMPORT_JOB_ID);
   const isImporting = importJob?.run.status === "running";
   // The import writes the review rows — refetch them when it finishes so the
   // new rows appear without a manual refresh (see useInvalidateOnJobFinish).
   useInvalidateOnJobFinish(isImporting, [["steam-entries"], ["steam-wishlist-entries"]]);
-  // Same shape JobsSection shows for a running job; useJobsList polls every 3s
-  // while any job runs, so this bar moves without any extra polling here. Note the
+  // Same shape JobsSection shows for a running job; useJobStatus polls every 3s
+  // while the import runs, so this bar moves without any extra polling here. Note the
   // backend restarts the count at each import phase (owned upserts, then matching,
   // then wishlist), so the bar can step back at a phase boundary.
   const importProgress = isImporting ? (importJob?.run.progress ?? null) : null;

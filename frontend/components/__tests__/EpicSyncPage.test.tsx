@@ -34,13 +34,15 @@ vi.mock("../../hooks/useIntegrations", () => ({
   useUnlinkEpicEntry: () => idleMutation(),
 }));
 // The real useInvalidateOnJobFinish stays in play (via importOriginal) so the
-// import-finish refetch is genuinely wired; only the jobs list and the run-job
-// mutation are stubbed.
+// import-finish refetch is genuinely wired; only the single-job status
+// endpoint (the jobs list never contains the unlisted import jobs) and the
+// run-job mutation are stubbed.
 vi.mock("../../hooks/useJobs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../hooks/useJobs")>();
   return {
     ...actual,
-    useJobsList: () => ({ data: jobsList }),
+    useJobsList: () => ({ data: [] }),
+    useJobStatus: (jobId: string) => ({ data: jobsList.find((job) => job.id === jobId) }),
     useRunJob: () => ({ mutateAsync: runJob, isPending: false }),
   };
 });
