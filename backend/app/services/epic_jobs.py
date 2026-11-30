@@ -17,6 +17,7 @@ from app.services.igdb_client import (
     epic_title_key,
 )
 from app.services.job_registry import JobDefinition
+from app.services.sync_manual_match import find_unique_manual_game
 
 JOB_EPIC_IMPORT = "epic_import"
 
@@ -105,6 +106,12 @@ async def _cache_and_match(
     done = total - len(to_match)
     report_progress(done, total)
 
+    # Game ids already linked by some Epic entry — the name fallback must never point a
+    # second entry at one of them (see sync_manual_match.find_unique_manual_game).
+    epic_linked_game_ids = {
+        entry.game_id for entry in epic_repository.list_all_entries(db) if entry.game_id is not None
+    }
+
     for batch in _batches(to_match):
         try:
             igdb_ids = await _match_batch(igdb_client, batch)
@@ -129,6 +136,28 @@ async def _cache_and_match(
                     db.rollback()
                     succeeded -= 1
                     failures.append({"gameId": game.catalog_item_id, "gameName": game.name, "error": str(exc)})
+            else:
+                # No IGDB match: fall back to a lone hand-added game with the same
+                # (normalized) name, if there is one. Best-effort and local-only, so
+                # a failure here is never an import failure — the entry just stays
+                # unmatched. Only entries that are still unlinked are in to_match,
+                # so an existing link (relink, custom-game link) is never touched.
+                try:
+                    manual = find_unique_manual_game(
+                        db, game.name, exclude_game_ids=epic_linked_game_ids
+                    )
+                    if manual is not None:
+                        entry = epic_repository.get_entry(db, game.catalog_item_id)
+                        claimed = epic_repository.get_entry_by_game_id(db, manual.id)
+                        if (
+                            entry is not None
+                            and entry.game_id is None
+                            and (claimed is None or claimed.epic_catalog_item_id == game.catalog_item_id)
+                        ):
+                            epic_repository.set_game_id(db, entry, manual.id)
+                            db.commit()
+                except Exception:  # noqa: BLE001 - see comment above
+                    db.rollback()
             done += 1
             report_progress(done, total)
 

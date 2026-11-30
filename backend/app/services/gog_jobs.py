@@ -17,6 +17,7 @@ from app.services.exceptions import ConflictError, NotFoundError
 from app.services.gog_client import GogClient, GogNotConfiguredError
 from app.services.igdb_client import EXTERNAL_SOURCE_GOG, IGDBClient
 from app.services.job_registry import JobDefinition, JobRunStatus
+from app.services.sync_manual_match import find_unique_manual_game
 
 JOB_GOG_IMPORT = "gog_import"
 JOB_GOG_DOWNLOAD = "gog_download"
@@ -159,6 +160,11 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
             if linked_game_ids:
                 rows = db.execute(select(Game.id, Game.igdb_id).where(Game.id.in_(linked_game_ids))).all()
                 igdb_by_game_id = dict(rows)
+            # Game ids already linked by some GOG entry — the name fallback must never
+            # point a second entry at one of them (see sync_manual_match).
+            gog_linked_game_ids = {
+                entry.game_id for entry in gog_repository.list_all_entries(db) if entry.game_id is not None
+            }
             semaphore = asyncio.Semaphore(_IGDB_MATCH_CONCURRENCY)
             matched = 0
 
@@ -168,9 +174,27 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                     try:
                         igdb_id = resolved.get(product_id)
                         if current_game_id is None:
-                            if igdb_id is None:
-                                return  # no IGDB match — the entry stays cached, unmatched
-                            game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                            if igdb_id is not None:
+                                game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                            elif product_id in lookup_failed:
+                                # The IGDB lookup itself errored (already recorded as a
+                                # failure above) — the name fallback only runs when IGDB
+                                # definitively has no match, not on a lookup error.
+                                return
+                            else:
+                                # No IGDB match: fall back to a lone hand-added game
+                                # with the same (normalized) name, if there is one.
+                                manual = find_unique_manual_game(
+                                    db, game_name, exclude_game_ids=gog_linked_game_ids
+                                )
+                                if manual is None:
+                                    return  # no IGDB match — the entry stays cached, unmatched
+                                # A concurrent match in this same run may have claimed
+                                # the game since the exclusion set was built — never
+                                # link one game to two GOG entries.
+                                if gog_repository.get_entry_by_game_id(db, manual.id) is not None:
+                                    return
+                                game_id = manual.id
                         else:
                             current_igdb_id = igdb_by_game_id.get(current_game_id)
                             # Only IGDB-sourced links are revisited. A link to a custom

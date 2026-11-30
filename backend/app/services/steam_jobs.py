@@ -13,6 +13,7 @@ from app.services import game_service
 from app.services.igdb_client import IGDBClient
 from app.services.job_registry import JobDefinition
 from app.services.steam_client import SteamClient
+from app.services.sync_manual_match import find_unique_manual_game
 
 JOB_STEAM_IMPORT = "steam_import"
 
@@ -164,6 +165,12 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
             if linked_game_ids:
                 rows = db.execute(select(Game.id, Game.igdb_id).where(Game.id.in_(linked_game_ids))).all()
                 igdb_by_game_id = dict(rows)
+            # Game ids already linked by some Steam entry (matched or dismissed) — the
+            # name fallback must never point a second entry at one of them (see
+            # sync_manual_match.find_unique_manual_game).
+            steam_linked_game_ids = {
+                entry.game_id for entry in steam_repository.list_all_entries(db) if entry.game_id is not None
+            }
             semaphore = asyncio.Semaphore(_IGDB_MATCH_CONCURRENCY)
             matched = 0
 
@@ -173,9 +180,27 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                     try:
                         igdb_id = resolved.get(app_id)
                         if current_game_id is None:
-                            if igdb_id is None:
-                                return  # no IGDB match — the entry stays cached, unmatched
-                            game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                            if igdb_id is not None:
+                                game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                            elif app_id in lookup_failed:
+                                # The IGDB lookup itself errored (already recorded as a
+                                # failure above) — the name fallback only runs when IGDB
+                                # definitively has no match, not on a lookup error.
+                                return
+                            else:
+                                # No IGDB match: fall back to a lone hand-added game
+                                # with the same (normalized) name, if there is one.
+                                manual = find_unique_manual_game(
+                                    db, game_name, exclude_game_ids=steam_linked_game_ids
+                                )
+                                if manual is None:
+                                    return  # no IGDB match — the entry stays cached, unmatched
+                                # A concurrent match in this same run may have claimed
+                                # the game since the exclusion set was built — never
+                                # link one game to two Steam entries.
+                                if steam_repository.get_entry_by_game_id(db, manual.id) is not None:
+                                    return
+                                game_id = manual.id
                         else:
                             current_igdb_id = igdb_by_game_id.get(current_game_id)
                             # Only IGDB-sourced links are revisited. A link to a custom
@@ -272,7 +297,10 @@ async def _import_wishlist(
     # Phase 1: fast local upserts (no API calls, so no pacing — same as owned above).
     # Full check, same as owned: every non-dismissed entry is a phase-2 candidate,
     # matched or not, so a mapping that appeared or changed is picked up on re-import.
-    candidates: list[tuple[int, int | None]] = []
+    # The name is carried along for the manual-game fallback (see _match_one): the
+    # stored steam_name, never the "Steam App <id>" placeholder, which GetWishlist
+    # never gives a name for.
+    candidates: list[tuple[int, str, int | None]] = []
     for index, item in enumerate(wishlist_items):
         try:
             existing = steam_wishlist_repository.get_entry(db, item.app_id)
@@ -282,7 +310,7 @@ async def _import_wishlist(
             steam_name = existing.steam_name if existing else f"Steam App {item.app_id}"
             entry = steam_wishlist_repository.upsert_entry(db, item.app_id, steam_name, item.added_at)
             if not entry.dismissed:
-                candidates.append((item.app_id, entry.game_id))
+                candidates.append((item.app_id, steam_name, entry.game_id))
             succeeded += 1
         except Exception as exc:  # noqa: BLE001 - one bad upsert must not abort the batch
             db.rollback()
@@ -294,8 +322,8 @@ async def _import_wishlist(
     # only IGDB-sourced links are revisited, custom links are never overwritten, and
     # a vanished mapping never unmatches a good link).
     if candidates:
-        current_game_by_app_id = dict(candidates)
-        resolved, lookup_failed = await _resolve_igdb_ids(igdb_client, [app_id for app_id, _ in candidates])
+        current_game_by_app_id = {app_id: game_id for app_id, _, game_id in candidates}
+        resolved, lookup_failed = await _resolve_igdb_ids(igdb_client, [app_id for app_id, _, _ in candidates])
         for app_id, error in lookup_failed.items():
             if current_game_by_app_id[app_id] is None:
                 succeeded -= 1
@@ -305,18 +333,35 @@ async def _import_wishlist(
         if linked_game_ids:
             rows = db.execute(select(Game.id, Game.igdb_id).where(Game.id.in_(linked_game_ids))).all()
             igdb_by_game_id = dict(rows)
+        # Same per-store exclusion as the owned-games match above, for the wishlist
+        # table's own links.
+        wishlist_linked_game_ids = {
+            entry.game_id
+            for entry in steam_wishlist_repository.list_all_entries(db)
+            if entry.game_id is not None
+        }
         semaphore = asyncio.Semaphore(_IGDB_MATCH_CONCURRENCY)
         matched = 0
 
-        async def _match_one(app_id: int, current_game_id: int | None) -> None:
+        async def _match_one(app_id: int, steam_name: str, current_game_id: int | None) -> None:
             nonlocal succeeded, matched
             async with semaphore:
                 try:
                     igdb_id = resolved.get(app_id)
                     if current_game_id is None:
-                        if igdb_id is None:
-                            return  # no IGDB match — the entry stays cached, unmatched
-                        game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                        if igdb_id is not None:
+                            game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                        elif app_id in lookup_failed:
+                            return  # lookup errored (already recorded) — no name fallback
+                        else:
+                            manual = find_unique_manual_game(
+                                db, steam_name, exclude_game_ids=wishlist_linked_game_ids
+                            )
+                            if manual is None:
+                                return  # no IGDB match — the entry stays cached, unmatched
+                            if steam_wishlist_repository.get_entry_by_game_id(db, manual.id) is not None:
+                                return  # claimed by another wishlist entry in this run
+                            game_id = manual.id
                     else:
                         current_igdb_id = igdb_by_game_id.get(current_game_id)
                         if current_igdb_id is None or igdb_id is None or igdb_id == current_igdb_id:
@@ -338,7 +383,7 @@ async def _import_wishlist(
                     matched += 1
                     report_progress(matched, len(candidates))
 
-        await asyncio.gather(*(_match_one(app_id, game_id) for app_id, game_id in candidates))
+        await asyncio.gather(*(_match_one(app_id, name, game_id) for app_id, name, game_id in candidates))
 
     return {
         "total": len(wishlist_items),
