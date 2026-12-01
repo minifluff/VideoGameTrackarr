@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import re
 
 import httpx
@@ -34,8 +33,9 @@ def _no_pacing(monkeypatch):
 
 
 def _mock_single_items_not_found(namespace: str) -> None:
-    """The diagnostic probe asks the single-item endpoint for every catalog-missing
-    id: in these tests the bulk lookup omitted them, so the probe finds nothing.
+    """The single-item fallback asks the endpoint for every catalog-missing id:
+    in these tests the bulk lookup omitted them and the endpoint knows none of
+    them either, so the records surface from their own library data.
     (The pattern must not match the bulk URL, which carries /bulk/ before /items/.)"""
     respx.get(url=re.compile(rf"/catalog/api/shared/namespace/{re.escape(namespace)}/items/")).mock(
         return_value=httpx.Response(404, json={})
@@ -463,12 +463,11 @@ async def test_owned_games_skip_catalog_missing_records_without_a_title():
 
 
 @respx.mock
-async def test_owned_games_logs_library_pagination_and_probes_missing_items(caplog):
-    # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-    # The library fetch logs each page (records, nextCursor) and a summary with
-    # the total and the API's totalCount, and the single-item probe logs one line
-    # per catalog-missing id: found with its title, or not found.
-    caplog.set_level(logging.INFO, logger="app.services.epic_client")
+async def test_owned_games_fill_catalog_missing_items_from_the_single_item_endpoint():
+    # The bulk lookup omits whole games at once: ids it missed are fetched one
+    # by one from the single-item endpoint, and a known id becomes a catalog
+    # game exactly like a bulk item (title, cover, tags) — only ids the
+    # endpoint doesn't know either surface from their library records.
     respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
     respx.get(EPIC_LIBRARY_URL).mock(
         side_effect=[
@@ -512,7 +511,15 @@ async def test_owned_games_logs_library_pagination_and_probes_missing_items(capl
     )
     respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
     respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id="found-ghost")).mock(
-        return_value=httpx.Response(200, json={"title": "Found Game", "categories": [{"path": "games"}]})
+        return_value=httpx.Response(
+            200,
+            json={
+                "title": "Found Game",
+                "categories": [{"path": "games"}],
+                "keyImages": [{"type": "DieselGameBoxTall", "url": "https://cdn.epic.test/found-tall.jpg"}],
+                "releaseInfo": [{"platformTag": "Windows"}],
+            },
+        )
     )
     respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id="lost-ghost")).mock(
         return_value=httpx.Response(404, json={})
@@ -521,29 +528,19 @@ async def test_owned_games_logs_library_pagination_and_probes_missing_items(capl
     async with EpicClient(refresh_token="refresh-1") as client:
         games = await client.get_owned_games()
 
-    assert "EPIC-DIAG library page 1: 1 records, nextCursor=present" in caplog.text
-    assert "EPIC-DIAG library page 2: 1 records, nextCursor=absent" in caplog.text
-    assert (
-        "EPIC-DIAG library fetch complete: 2 records in 2 pages, totalCount=2, "
-        "responseMetadataKeys=['nextCursor', 'totalCount']" in caplog.text
-    )
-    assert "EPIC-DIAG single-item found-ghost found title=Found Game" in caplog.text
-    assert "EPIC-DIAG single-item lost-ghost not found (HTTP 404)" in caplog.text
-    # The probe only logs: the surfaced rows still come from the library records.
     assert [
         (game.catalog_item_id, game.name, game.product_id, game.cover_url, game.platform_tags) for game in games
     ] == [
-        ("found-ghost", "Found Game", "prod-found", None, ["Windows"]),
+        ("found-ghost", "Found Game", "prod-found", "https://cdn.epic.test/found-tall.jpg", ["Windows"]),
         ("lost-ghost", "Lost Game", "prod-lost", None, ["Android"]),
     ]
 
 
 @respx.mock
-async def test_the_diagnostic_probe_asks_each_missing_id_exactly_once():
-    # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-    # A 404 is an answer, not a transient failure: the probe must ask once, not
-    # retry it — the retried _get would ask three times with backoff per id,
-    # which is what made the probe add minutes to the import.
+async def test_the_single_item_fallback_asks_each_missing_id_exactly_once():
+    # A 404 is an answer, not a transient failure: the fallback must ask once,
+    # not retry it — the retried _get would ask three times with backoff per id,
+    # which would add minutes to the import.
     respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
     respx.get(EPIC_LIBRARY_URL).mock(
         return_value=httpx.Response(
@@ -573,8 +570,166 @@ async def test_the_diagnostic_probe_asks_each_missing_id_exactly_once():
         games = await client.get_owned_games()
 
     assert [route.call_count for route in routes] == [1, 1, 1]
-    # The probe only logs: the surfaced rows still come from the library records.
+    # The endpoint knows none of them, so the surfaced rows come from the records.
     assert [game.catalog_item_id for game in games] == ["ghost-1", "ghost-2", "ghost-3"]
+
+
+@respx.mock
+async def test_owned_games_recovers_112_operator_from_the_single_item_endpoint():
+    # Live result (Dec 1, 2026): the bulk lookup omits both 112 Operator
+    # listings, but the single-item endpoint returns them — the PC listing and
+    # the Android listing. Each becomes a catalog game with its own cover and
+    # tags, so the game appears as two rows (PC and Android) instead of none.
+    pc_id = "52267ea31a9b4cac92baff60b438fb69"
+    android_id = "4a745d3bf3954dc3ac395434b9a9a37a"
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": pc_id,
+                        "productId": "prod-112",
+                        "appName": "hash-112-pc",
+                        "platform": ["Win32"],
+                        "sandboxName": "112 Operator",
+                        "recordType": "APPLICATION",
+                        "dependencies": [],
+                    },
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": android_id,
+                        "productId": "prod-112",
+                        "appName": "hash-112-android",
+                        "platform": ["Android"],
+                        "sandboxName": "112 Operator",
+                        "recordType": "APPLICATION",
+                        "dependencies": [],
+                    },
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id=pc_id)).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "title": "112 Operator",
+                "categories": [{"path": "games"}],
+                "keyImages": [{"type": "DieselGameBoxTall", "url": "https://cdn.epic.test/112-pc-tall.jpg"}],
+                "releaseInfo": [{"platformTag": "Windows"}],
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id=android_id)).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "title": "112 Operator",
+                "categories": [{"path": "games"}],
+                "keyImages": [{"type": "DieselGameBoxTall", "url": "https://cdn.epic.test/112-android-tall.jpg"}],
+                "releaseInfo": [{"platformTag": "Android"}],
+            },
+        )
+    )
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert [
+        (game.catalog_item_id, game.name, game.cover_url, game.platform_tags) for game in games
+    ] == [
+        (pc_id, "112 Operator", "https://cdn.epic.test/112-pc-tall.jpg", ["Windows"]),
+        (android_id, "112 Operator", "https://cdn.epic.test/112-android-tall.jpg", ["Android"]),
+    ]
+
+
+@respx.mock
+async def test_owned_games_drop_missing_ids_the_single_item_endpoint_knows_as_non_games():
+    # An id the single-item endpoint knows but that isn't a base game — a DLC,
+    # a tool — is dropped outright, the same as a non-base bulk item: no row,
+    # and no surfaced row for it either.
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "dlc-ghost",
+                        "appName": "hash-dlc",
+                        "platform": ["Windows"],
+                        "sandboxName": "Some DLC",
+                        "recordType": "APPLICATION",
+                    },
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "tool-ghost",
+                        "appName": "hash-tool",
+                        "platform": ["Windows"],
+                        "sandboxName": "Some Tool",
+                        "recordType": "APPLICATION",
+                    },
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id="dlc-ghost")).mock(
+        return_value=httpx.Response(
+            200,
+            json={"title": "Some DLC", "categories": [{"path": "games"}], "mainGameItem": {"id": "base"}},
+        )
+    )
+    respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id="tool-ghost")).mock(
+        return_value=httpx.Response(200, json={"title": "Some Tool", "categories": [{"path": "software"}]})
+    )
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert games == []
+
+
+@respx.mock
+async def test_owned_games_surface_missing_ids_when_the_single_item_endpoint_errors():
+    # A 500 from the single-item endpoint is a failure, not an answer: the
+    # record still surfaces from its own library data.
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "error-ghost",
+                        "productId": "prod-error",
+                        "appName": "hash-error",
+                        "platform": ["Android"],
+                        "sandboxName": "Error Game",
+                        "recordType": "APPLICATION",
+                        "dependencies": [],
+                    }
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id="error-ghost")).mock(
+        return_value=httpx.Response(500, json={})
+    )
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert [
+        (game.catalog_item_id, game.name, game.product_id, game.cover_url, game.platform_tags) for game in games
+    ] == [("error-ghost", "Error Game", "prod-error", None, ["Android"])]
 
 
 @respx.mock

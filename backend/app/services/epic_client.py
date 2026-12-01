@@ -1,6 +1,5 @@
 import asyncio
 import json
-import logging
 import time
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, urlparse
@@ -9,8 +8,6 @@ import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.services.exceptions import ConflictError
-
-logger = logging.getLogger(__name__)
 
 # Epic has no public API for a player's own library, so this signs in the way the open-source
 # Epic launchers do (Legendary, Heroic): with the Epic Games launcher's own OAuth client, whose
@@ -25,8 +22,8 @@ EPIC_LIBRARY_URL = "https://library-service.live.use1a.on.epicgames.com/library/
 EPIC_CATALOG_URL = (
     "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{namespace}/bulk/items"
 )
-# Single catalog item, for the temporary 112 Operator diagnostic probe: the bulk
-# lookup omits whole games, and this endpoint may still know them by id.
+# Single catalog item: the bulk lookup omits whole games at once, so ids it
+# missed are fetched one by one here instead.
 EPIC_CATALOG_ITEM_URL = (
     "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{namespace}/items/{item_id}"
 )
@@ -49,8 +46,8 @@ _CATALOG_BATCH_SIZE = 50
 _CATALOG_PACE_SECONDS = 0.2
 # At most this many catalog bulk lookups in flight at once.
 _CATALOG_CONCURRENCY = 4
-# At most this many single-item diagnostic probes in flight at once.
-_PROBE_CONCURRENCY = 8
+# At most this many single-item lookups in flight at once.
+_SINGLE_ITEM_CONCURRENCY = 8
 # The box art kinds the catalog offers, best first.
 _COVER_IMAGE_TYPES = ("DieselGameBoxTall", "OfferImageTall", "DieselStoreFrontTall", "Thumbnail")
 
@@ -186,8 +183,8 @@ class EpicClient:
 
     async def _get_once(self, url: str, params: dict[str, str]) -> dict:
         """One authenticated GET, no retries. _get is the retried form of this;
-        the diagnostic probe calls this directly, because a 404 from it is an
-        answer, not a transient failure worth retrying."""
+        the single-item fallback calls this directly, because a 404 from it is
+        an answer, not a transient failure worth retrying."""
         access_token = await self._access_token()
         try:
             response = await self._http.get(url, params=params, headers={"Authorization": f"bearer {access_token}"})
@@ -217,13 +214,13 @@ class EpicClient:
                 },
             )
 
-    async def _probe_single_item(self, missing: dict, semaphore: asyncio.Semaphore) -> tuple[str, dict | Exception]:
+    async def _fetch_single_item(self, missing: dict, semaphore: asyncio.Semaphore) -> tuple[str, dict | Exception]:
         """One attempt at the single-item endpoint for a catalog-missing id.
-        TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
         Deliberately _get_once, not the retried _get: a 404 means the endpoint
         doesn't know the id, and retrying it (3 attempts with backoff, per
         missing id) would add minutes to the import. Any failure is returned,
-        not raised — the caller logs it and the import goes on."""
+        not raised — the caller falls back to the surfaced row and the import
+        goes on."""
         item_id = str(missing.get("catalogItemId"))
         namespace = str(missing.get("namespace"))
         async with semaphore:
@@ -242,44 +239,21 @@ class EpicClient:
 
         The catalog bulk lookup silently omits whole games at once (base game and all its
         DLCs together — Fallout: New Vegas, Civilization VI, 112 Operator and others):
-        those records are surfaced from their own library data instead, titled by their
-        sandboxName and grouped so one game's records collapse to one row per platform
-        set (see _games_from_missing_records)."""
+        ids it missed are fetched one by one from the single-item endpoint, and only
+        ids neither endpoint knows are surfaced from their own library data instead,
+        titled by their sandboxName and grouped so one game's records collapse to
+        one row per platform set (see _games_from_missing_records)."""
         records: list[dict] = []
         cursor: str | None = None
-        # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-        library_pages = 0
-        library_total_count: int | str = "absent"
-        library_metadata_keys: set[str] = set()
         while True:
             params = {"includeMetadata": "true", **({"cursor": cursor} if cursor else {})}
             page = await self._get(EPIC_LIBRARY_URL, params)
             page_records = page.get("records") or []
             records += page_records
             metadata = page.get("responseMetadata") or {}
-            if isinstance(metadata, dict):
-                library_metadata_keys.update(metadata)
-                if library_total_count == "absent" and "totalCount" in metadata:
-                    library_total_count = metadata.get("totalCount")
             cursor = metadata.get("nextCursor") if isinstance(metadata, dict) else None
-            library_pages += 1
-            # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-            logger.info(
-                "EPIC-DIAG library page %s: %s records, nextCursor=%s",
-                library_pages,
-                len(page_records),
-                "present" if cursor else "absent",
-            )
             if not cursor:
                 break
-        # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-        logger.info(
-            "EPIC-DIAG library fetch complete: %s records in %s pages, totalCount=%s, responseMetadataKeys=%s",
-            len(records),
-            library_pages,
-            library_total_count,
-            sorted(library_metadata_keys),
-        )
 
         by_namespace: dict[str, dict[str, dict]] = {}
         for record in records:
@@ -322,57 +296,29 @@ class EpicClient:
                     missing_records.append(items[item_id])
             for item_id, item in catalog.items():
                 if _is_base_game(item):
-                    record = items[item_id]
-                    # The record says what this account owns; the catalog's
-                    # releaseInfo only says where the title is released. A game
-                    # owned only on Android can share the PC listing in the bulk
-                    # lookup, so its releaseInfo says Windows while the record
-                    # says Android — the record wins, or the game lands on PC.
-                    # Fall back to the catalog tags when the record carries no
-                    # usable platform list.
-                    record_tags = _record_platform_tags(record)
-                    games.append(
-                        EpicOwnedGame(
-                            catalog_item_id=item_id,
-                            namespace=namespace,
-                            product_id=_str_or_none(record.get("productId")),
-                            name=str(item.get("title") or item_id),
-                            cover_url=_cover_url(item),
-                            platform_tags=record_tags or _platform_tags(item),
-                        )
-                    )
-        # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-        # The single-item catalog endpoint may return titles the bulk lookup omits
-        # (which would also identify the title-less "Live" records): probe each
-        # catalog-missing id once and log what comes back. A miss never fails the
-        # import; the surfaced rows below are unchanged by this probe. The probes
-        # run concurrently and log in missing-record order; each is a single
-        # attempt (see _probe_single_item), so ~210 missing ids cost seconds,
-        # not the minutes the retried probe used to add.
-        probe_semaphore = asyncio.Semaphore(_PROBE_CONCURRENCY)
-        probe_results = await asyncio.gather(
-            *(self._probe_single_item(missing, probe_semaphore) for missing in missing_records)
+                    games.append(_owned_game_from_catalog_item(namespace, item_id, items[item_id], item))
+        # Ids the bulk lookup omitted are fetched one by one from the
+        # single-item endpoint — it knows whole games the bulk lookup drops
+        # (112 Operator's PC and Android listings, for example). A known id
+        # becomes a catalog game exactly like a bulk item; a 404 or error
+        # leaves the record for the surfaced rows below, and an id the
+        # endpoint knows but that isn't a base game (a DLC, a tool) is
+        # dropped outright, the same as a non-base bulk item. Each id is
+        # asked once, concurrently, so ~210 missing ids cost seconds.
+        single_item_semaphore = asyncio.Semaphore(_SINGLE_ITEM_CONCURRENCY)
+        single_item_results = await asyncio.gather(
+            *(self._fetch_single_item(missing, single_item_semaphore) for missing in missing_records)
         )
-        for item_id, result in probe_results:
-            if isinstance(result, httpx.HTTPStatusError):
-                status = result.response.status_code
-                if status == 404:
-                    # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-                    logger.info("EPIC-DIAG single-item %s not found (HTTP 404)", item_id)
-                else:
-                    # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-                    logger.info("EPIC-DIAG single-item %s error HTTP %s", item_id, status)
-            elif isinstance(result, Exception):
-                # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-                logger.info("EPIC-DIAG single-item %s error: %s", item_id, result)
-            else:
-                # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
-                logger.info(
-                    "EPIC-DIAG single-item %s found title=%s",
-                    item_id,
-                    result.get("title") if isinstance(result, dict) else None,
+        still_missing: list[dict] = []
+        for missing, (item_id, result) in zip(missing_records, single_item_results, strict=True):
+            item = _single_item_payload(result)
+            if item is None:
+                still_missing.append(missing)
+            elif _is_base_game(item):
+                games.append(
+                    _owned_game_from_catalog_item(str(missing.get("namespace")), item_id, missing, item)
                 )
-        games.extend(_games_from_missing_records(missing_records))
+        games.extend(_games_from_missing_records(still_missing))
         return games
 
 
@@ -404,7 +350,9 @@ def _record_platform_tags(record: dict) -> list[str]:
 
 
 def _games_from_missing_records(records: list[dict]) -> list[EpicOwnedGame]:
-    """Games for the library records the catalog bulk lookup returned nothing for.
+    """Games for the library records neither catalog endpoint resolved: the bulk
+    lookup returned nothing for them and the single-item fallback found nothing
+    usable either.
 
     Each record is titled by its sandboxName (the game's title — the catalog never
     supplies one for these) and tagged from its own platform list, with no cover.
@@ -459,6 +407,41 @@ async def _token_request(client: httpx.AsyncClient, data: dict[str, str], reject
         account_id=str(account_id),
         display_name=_str_or_none(payload.get("displayName")),
         expires_in=int(payload.get("expires_in") or 3600),
+    )
+
+
+def _single_item_payload(result: dict | Exception) -> dict | None:
+    """The catalog item from a single-item fetch, or None when the fetch
+    failed: an exception (404, error, transport failure) means the endpoint
+    doesn't know the id or couldn't answer, so the record falls back to a
+    surfaced row. A dict is the item itself — flat, with "title" and
+    "categories" (the live probe read the title straight off it); a payload
+    wrapped in a "data" key is unwrapped, so a wrapped item still reads as a
+    game instead of silently dropping the row."""
+    if not isinstance(result, dict):
+        return None
+    if "title" not in result and "categories" not in result and isinstance(result.get("data"), dict):
+        return result["data"]
+    return result
+
+
+def _owned_game_from_catalog_item(namespace: str, item_id: str, record: dict, item: dict) -> EpicOwnedGame:
+    """A catalog game from its catalog item and library record: the title, cover
+    and releaseInfo tags come from the catalog item, the product id from the
+    record. The platform tags come from the record first — the record says what
+    this account owns, the catalog's releaseInfo only where the title is
+    released. A game owned only on Android can share the PC listing in the bulk
+    lookup, so its releaseInfo says Windows while the record says Android — the
+    record wins, or the game lands on PC. Fall back to the catalog tags when the
+    record carries no usable platform list."""
+    record_tags = _record_platform_tags(record)
+    return EpicOwnedGame(
+        catalog_item_id=item_id,
+        namespace=namespace,
+        product_id=_str_or_none(record.get("productId")),
+        name=str(item.get("title") or item_id),
+        cover_url=_cover_url(item),
+        platform_tags=record_tags or _platform_tags(item),
     )
 
 
