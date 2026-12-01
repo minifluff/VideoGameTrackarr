@@ -1,9 +1,14 @@
+import asyncio
+import logging
+import re
+
 import httpx
 import pytest
 import respx
 
 from app.services import epic_client
 from app.services.epic_client import (
+    EPIC_CATALOG_ITEM_URL,
     EPIC_CATALOG_URL,
     EPIC_CLIENT_ID,
     EPIC_LIBRARY_URL,
@@ -26,6 +31,15 @@ _TOKENS = {
 @pytest.fixture(autouse=True)
 def _no_pacing(monkeypatch):
     monkeypatch.setattr(epic_client, "_CATALOG_PACE_SECONDS", 0)
+
+
+def _mock_single_items_not_found(namespace: str) -> None:
+    """The diagnostic probe asks the single-item endpoint for every catalog-missing
+    id: in these tests the bulk lookup omitted them, so the probe finds nothing.
+    (The pattern must not match the bulk URL, which carries /bulk/ before /items/.)"""
+    respx.get(url=re.compile(rf"/catalog/api/shared/namespace/{re.escape(namespace)}/items/")).mock(
+        return_value=httpx.Response(404, json={})
+    )
 
 
 def test_login_url_redirects_to_the_launcher_client():
@@ -258,6 +272,7 @@ async def test_owned_games_surface_catalog_missing_records_by_sandbox_name():
         )
     )
     respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    _mock_single_items_not_found("ns1")
 
     async with EpicClient(refresh_token="refresh-1") as client:
         games = await client.get_owned_games()
@@ -303,6 +318,7 @@ async def test_owned_games_collapse_missing_records_for_one_game_to_a_single_row
         )
     )
     respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    _mock_single_items_not_found("ns1")
 
     async with EpicClient(refresh_token="refresh-1") as client:
         games = await client.get_owned_games()
@@ -354,8 +370,170 @@ async def test_owned_games_skip_catalog_missing_records_without_a_title():
         )
     )
     respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    _mock_single_items_not_found("ns1")
 
     async with EpicClient(refresh_token="refresh-1") as client:
         games = await client.get_owned_games()
 
     assert games == []
+
+
+@respx.mock
+async def test_owned_games_logs_library_pagination_and_probes_missing_items(caplog):
+    # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+    # The library fetch logs each page (records, nextCursor) and a summary with
+    # the total and the API's totalCount, and the single-item probe logs one line
+    # per catalog-missing id: found with its title, or not found.
+    caplog.set_level(logging.INFO, logger="app.services.epic_client")
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={
+                    "records": [
+                        {
+                            "namespace": "ns1",
+                            "catalogItemId": "found-ghost",
+                            "productId": "prod-found",
+                            "appName": "hash-found",
+                            "platform": ["Windows"],
+                            "sandboxName": "Found Game",
+                            "recordType": "APPLICATION",
+                            "dependencies": [],
+                        }
+                    ],
+                    "responseMetadata": {"nextCursor": "page-2", "totalCount": 2},
+                },
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "records": [
+                        {
+                            "namespace": "ns1",
+                            "catalogItemId": "lost-ghost",
+                            "productId": "prod-lost",
+                            "appName": "hash-lost",
+                            "platform": ["Android"],
+                            "sandboxName": "Lost Game",
+                            "recordType": "APPLICATION",
+                            "dependencies": [],
+                        }
+                    ],
+                    "responseMetadata": {},
+                },
+            ),
+        ]
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id="found-ghost")).mock(
+        return_value=httpx.Response(200, json={"title": "Found Game", "categories": [{"path": "games"}]})
+    )
+    respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id="lost-ghost")).mock(
+        return_value=httpx.Response(404, json={})
+    )
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert "EPIC-DIAG library page 1: 1 records, nextCursor=present" in caplog.text
+    assert "EPIC-DIAG library page 2: 1 records, nextCursor=absent" in caplog.text
+    assert (
+        "EPIC-DIAG library fetch complete: 2 records in 2 pages, totalCount=2, "
+        "responseMetadataKeys=['nextCursor', 'totalCount']" in caplog.text
+    )
+    assert "EPIC-DIAG single-item found-ghost found title=Found Game" in caplog.text
+    assert "EPIC-DIAG single-item lost-ghost not found (HTTP 404)" in caplog.text
+    # The probe only logs: the surfaced rows still come from the library records.
+    assert [
+        (game.catalog_item_id, game.name, game.product_id, game.cover_url, game.platform_tags) for game in games
+    ] == [
+        ("found-ghost", "Found Game", "prod-found", None, ["Windows"]),
+        ("lost-ghost", "Lost Game", "prod-lost", None, ["Android"]),
+    ]
+
+
+@respx.mock
+async def test_the_diagnostic_probe_asks_each_missing_id_exactly_once():
+    # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+    # A 404 is an answer, not a transient failure: the probe must ask once, not
+    # retry it — the retried _get would ask three times with backoff per id,
+    # which is what made the probe add minutes to the import.
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": item_id,
+                        "sandboxName": f"Game {item_id}",
+                        "platform": ["Windows"],
+                    }
+                    for item_id in ("ghost-1", "ghost-2", "ghost-3")
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    routes = [
+        respx.get(EPIC_CATALOG_ITEM_URL.format(namespace="ns1", item_id=item_id)).mock(
+            return_value=httpx.Response(404, json={})
+        )
+        for item_id in ("ghost-1", "ghost-2", "ghost-3")
+    ]
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert [route.call_count for route in routes] == [1, 1, 1]
+    # The probe only logs: the surfaced rows still come from the library records.
+    assert [game.catalog_item_id for game in games] == ["ghost-1", "ghost-2", "ghost-3"]
+
+
+@respx.mock
+async def test_catalog_bulk_batches_are_fetched_concurrently(monkeypatch):
+    # 120 records in one namespace = three bulk batches of 50. Each batch blocks
+    # on an event until the test releases it, so all three must be in flight at
+    # once for the import to finish — a sequential fetch would leave only the
+    # first started, and the poll below would fail instead of hanging.
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={"records": [{"namespace": "ns1", "catalogItemId": f"item-{index:03d}"} for index in range(120)]},
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+    _mock_single_items_not_found("ns1")
+
+    started: list[str] = []
+    release = asyncio.Event()
+    real_get = EpicClient._get
+
+    async def tracking_get(self, url, params):
+        if "/bulk/items" in url:
+            started.append(params["id"])
+            await release.wait()
+            return await real_get(self, url, params)
+        return await real_get(self, url, params)
+
+    monkeypatch.setattr(EpicClient, "_get", tracking_get)
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        task = asyncio.create_task(client.get_owned_games())
+        for _ in range(200):
+            if len(started) == 3:
+                break
+            await asyncio.sleep(0.01)
+        assert len(started) == 3
+        release.set()
+        games = await task
+
+    assert games == []
+    assert sorted(len(batch.split(",")) for batch in started) == [20, 50, 50]
+    assert sorted(item_id for batch in started for item_id in batch.split(",")) == [
+        f"item-{index:03d}" for index in range(120)
+    ]

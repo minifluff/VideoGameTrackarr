@@ -408,6 +408,28 @@
         "completed": "Terminée",
         "failed": "Échouée"
       },
+      "logs": {
+        "open": "Journaux",
+        "title": "Journaux d'exécution",
+        "empty": "Aucune exécution enregistrée pour l'instant.",
+        "retention": "Les {{count}} exécutions les plus récentes sont conservées.",
+        "noLines": "Cette exécution n'a rien journalisé.",
+        "loadError": "Impossible de charger les journaux.",
+        "clear": "Effacer les journaux",
+        "clearTitle": "Effacer les journaux ?",
+        "clearDescription": "Supprime toutes les exécutions enregistrées de {{name}}. Une exécution en cours conserve son journal. Action irréversible.",
+        "clearError": "Impossible d'effacer les journaux. Veuillez réessayer.",
+        "status": {
+          "running": "En cours",
+          "completed": "Terminée",
+          "failed": "Échec"
+        },
+        "trigger": {
+          "manual": "Manuelle",
+          "scheduled": "Planifiée",
+          "catch_up": "Rattrapage"
+        }
+      },
       "jobs": {
         "resyncAll": {
           "name": "Resynchroniser jeux, collections et séries",
@@ -520,7 +542,16 @@
       "confirmText": "Every owned copy's Acquired date will be replaced with its game's Date Added. This can't be undone.",
       "sync": "Sync",
       "success": "Updated {{count}} acquired dates",
-      "error": "Sync failed — nothing was changed."
+      "error": "Sync failed — nothing was changed.",
+      "resetTitle": "Réinitialiser les imports des boutiques",
+      "resetDescription": "Supprime les entrées de synchronisation d'une boutique pour que son prochain import reparte de zéro et récupère tout à nouveau. Vos jeux de la bibliothèque sont conservés.",
+      "resetButton": "Réinitialiser l'import {{store}}",
+      "resetConfirmTitle": "Réinitialiser l'import {{store}} ?",
+      "resetConfirmText": "Toutes les entrées de synchronisation de {{store}} seront supprimées, y compris celles ignorées et sans correspondance. Le prochain import récupérera tout à nouveau depuis le début. Vos jeux de la bibliothèque ne sont pas concernés. Cette action est irréversible.",
+      "resetSteamWishlistNote": "Les entrées de la liste de souhaits Steam sont aussi supprimées : elles font partie de l'import Steam.",
+      "reset": "Réinitialiser",
+      "resetSuccess": "Import {{store}} réinitialisé — {{count}} entrées de synchronisation supprimées",
+      "resetError": "La réinitialisation a échoué — rien n'a été modifié."
     },
     "tagManager": {
       "description": "Supprime une étiquette de façon permanente. Cela la retire de tous les jeux, appareils et accessoires qui la portent — pas seulement d'un seul élément. Pour retirer une étiquette d'un seul élément, utilisez le champ Étiquettes sur la page de cet élément.",
@@ -710,6 +741,8 @@
       "retroachievementsSaved": "Paramètres RetroAchievements enregistrés.",
       "retroachievementsSaveError": "Impossible d'enregistrer les paramètres RetroAchievements. Veuillez réessayer.",
       "syncPlatformLabel": "Platform for imported games",
+      "syncPlatformAndroidLabel": "Platform for Android games",
+      "syncPlatformIosLabel": "Platform for iOS games",
       "syncPlatformHelper": "New games imported or synced from {{store}} land on this platform.",
       "syncPlatformDefault": "Default ({{name}})",
       "syncPlatformSaved": "Sync platform saved.",
@@ -1918,7 +1951,8 @@
       "relinkButton": "Lier à un jeu de votre bibliothèque",
       "relinkDialogTitle": "Lier à un jeu de votre bibliothèque",
       "relinkCreateButton": "Create a new game",
-      "syncAllButton": "Tout synchroniser"
+      "syncAllButton": "Tout synchroniser",
+      "platformNote": "PC and mobile titles are not differentiated — every title is listed once."
     },
     "saleTracked": {
       "heading": "Promotions - suivies",

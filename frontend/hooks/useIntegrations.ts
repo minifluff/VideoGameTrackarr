@@ -23,6 +23,9 @@ import {
   ignoreSteamEntries,
   queueGogInstallerDownload,
   relinkEpicEntry,
+  resetEpicImport,
+  resetGogImport,
+  resetSteamImport,
   unignoreEpicEntry,
   unignoreGogEntry,
   unignoreSteamEntry,
@@ -40,6 +43,7 @@ import {
   unlinkGogEntry,
   unlinkSteamEntry,
   unlinkSteamWishlistEntry,
+  updateEpicMobileSyncPlatform,
   updateSteamId,
   updateSyncPlatform,
   uploadGogInstaller,
@@ -62,6 +66,14 @@ export function useUpdateSyncPlatform(store: "steam" | "gog" | "epic") {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (platformId: number | null) => updateSyncPlatform(store, platformId),
+    onSuccess: (status) => queryClient.setQueryData(["integrations-status"], status),
+  });
+}
+
+export function useUpdateEpicMobileSyncPlatform(kind: "android" | "ios") {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (platformId: number | null) => updateEpicMobileSyncPlatform(kind, platformId),
     onSuccess: (status) => queryClient.setQueryData(["integrations-status"], status),
   });
 }
@@ -393,4 +405,34 @@ export function useRelinkEpicEntry() {
 
 export function useUnlinkEpicEntry() {
   return useEpicEntriesMutation(unlinkEpicEntry);
+}
+
+// --- Per-store import reset (Hidden settings) ----------------------------------------
+// Each reset wipes one store's sync-entry cache; the sync pages refetch empty
+// afterwards. Library games are untouched, so no "games" invalidation is needed.
+export function useResetSteamImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: resetSteamImport,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["steam-entries"] });
+      queryClient.invalidateQueries({ queryKey: ["steam-wishlist-entries"] });
+    },
+  });
+}
+
+export function useResetGogImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: resetGogImport,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gog-entries"] }),
+  });
+}
+
+export function useResetEpicImport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: resetEpicImport,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["epic-entries"] }),
+  });
 }

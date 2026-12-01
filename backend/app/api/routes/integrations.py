@@ -26,6 +26,7 @@ from app.schemas.integrations import (
     GogStoreDetailsResponse,
     GogSyncResultResponse,
     IgnoreResultResponse,
+    ImportResetResponse,
     IntegrationsStatusResponse,
     PlayniteConfigRequest,
     PlayniteConfigResponse,
@@ -51,6 +52,7 @@ from app.services import (
     epic_service,
     gog_jobs,
     gog_service,
+    import_reset_service,
     integrations_service,
     playnite_service,
     steam_service,
@@ -119,9 +121,61 @@ def update_epic_sync_platform(
     return integrations_service.get_status(updated_user)
 
 
+@router.put(
+    "/api/integrations/epic/sync-platform/android", response_model=IntegrationsStatusResponse
+)
+def update_epic_android_sync_platform(
+    payload: UpdateSyncPlatformRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> IntegrationsStatusResponse:
+    try:
+        updated_user = integrations_service.set_sync_platform(
+            db, current_user, "epic-android", payload.platform_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return integrations_service.get_status(updated_user)
+
+
+@router.put("/api/integrations/epic/sync-platform/ios", response_model=IntegrationsStatusResponse)
+def update_epic_ios_sync_platform(
+    payload: UpdateSyncPlatformRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> IntegrationsStatusResponse:
+    try:
+        updated_user = integrations_service.set_sync_platform(
+            db, current_user, "epic-ios", payload.platform_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return integrations_service.get_status(updated_user)
+
+
 @router.get("/api/integrations/steam/entries", response_model=list[SteamEntryResponse])
 def get_steam_entries(db: Session = Depends(get_db)) -> list[SteamEntryResponse]:
     return [_entry_response(item) for item in steam_service.list_entries(db)]
+
+
+# --- Per-store import reset -----------------------------------------------------------
+# Hidden settings only: wipe one store's sync-entry cache so its next import starts
+# from scratch and re-fetches everything. Only the *LibraryEntry rows are deleted
+# (plus Steam wishlist rows, which are part of the Steam import) — library games
+# are never touched. Mirrors the Playnite clear-cache endpoint below.
+@router.post("/api/integrations/steam/reset-import", response_model=ImportResetResponse)
+def reset_steam_import(db: Session = Depends(get_db)) -> ImportResetResponse:
+    return ImportResetResponse.model_validate(import_reset_service.reset_steam_import(db))
+
+
+@router.post("/api/integrations/gog/reset-import", response_model=ImportResetResponse)
+def reset_gog_import(db: Session = Depends(get_db)) -> ImportResetResponse:
+    return ImportResetResponse.model_validate(import_reset_service.reset_gog_import(db))
+
+
+@router.post("/api/integrations/epic/reset-import", response_model=ImportResetResponse)
+def reset_epic_import(db: Session = Depends(get_db)) -> ImportResetResponse:
+    return ImportResetResponse.model_validate(import_reset_service.reset_epic_import(db))
 
 
 @router.post("/api/integrations/steam/sync", response_model=SyncResultResponse)

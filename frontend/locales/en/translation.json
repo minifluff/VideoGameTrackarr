@@ -408,6 +408,28 @@
         "completed": "Completed",
         "failed": "Failed"
       },
+      "logs": {
+        "open": "Logs",
+        "title": "Run logs",
+        "empty": "No runs logged yet.",
+        "retention": "The newest {{count}} runs are kept.",
+        "noLines": "This run logged nothing.",
+        "loadError": "Could not load the logs.",
+        "clear": "Clear logs",
+        "clearTitle": "Clear logs?",
+        "clearDescription": "Deletes every logged run of {{name}}. A run in progress keeps its log. This can't be undone.",
+        "clearError": "Could not clear the logs. Please try again.",
+        "status": {
+          "running": "Running",
+          "completed": "Completed",
+          "failed": "Failed"
+        },
+        "trigger": {
+          "manual": "Manual",
+          "scheduled": "Scheduled",
+          "catch_up": "Catch-up"
+        }
+      },
       "jobs": {
         "resyncAll": {
           "name": "Resync Games, Collections & Series",
@@ -520,7 +542,16 @@
       "confirmText": "Every owned copy's Acquired date will be replaced with its game's Date Added. This can't be undone.",
       "sync": "Sync",
       "success": "Updated {{count}} acquired dates",
-      "error": "Sync failed — nothing was changed."
+      "error": "Sync failed — nothing was changed.",
+      "resetTitle": "Reset store imports",
+      "resetDescription": "Deletes one store's sync entries so its next import starts from scratch and re-fetches everything. Your library games are kept.",
+      "resetButton": "Reset {{store}} import",
+      "resetConfirmTitle": "Reset {{store}} import?",
+      "resetConfirmText": "Every {{store}} sync entry will be deleted, including ignored and unmatched ones. The next import will re-fetch everything from scratch. Your library games are not affected. This can't be undone.",
+      "resetSteamWishlistNote": "Steam wishlist entries are deleted too — they are part of the Steam import.",
+      "reset": "Reset",
+      "resetSuccess": "Reset {{store}} import — deleted {{count}} sync entries",
+      "resetError": "Reset failed — nothing was changed."
     },
     "tagManager": {
       "description": "Permanently delete a tag. This removes it from every game, device, and accessory that has it — not just one item. To remove a tag from a single item instead, use the Tags field on that item's own page.",
@@ -710,6 +741,8 @@
       "retroachievementsSaved": "RetroAchievements settings saved.",
       "retroachievementsSaveError": "Could not save RetroAchievements settings. Please try again.",
       "syncPlatformLabel": "Platform for imported games",
+      "syncPlatformAndroidLabel": "Platform for Android games",
+      "syncPlatformIosLabel": "Platform for iOS games",
       "syncPlatformHelper": "New games imported or synced from {{store}} land on this platform.",
       "syncPlatformDefault": "Default ({{name}})",
       "syncPlatformSaved": "Sync platform saved.",
@@ -1918,7 +1951,8 @@
       "relinkButton": "Link to a game in your library",
       "relinkDialogTitle": "Link to a game in your library",
       "relinkCreateButton": "Create a new game",
-      "syncAllButton": "Sync all"
+      "syncAllButton": "Sync all",
+      "platformNote": "PC and mobile titles are not differentiated — every title is listed once."
     },
     "saleTracked": {
       "heading": "Sale - Tracked",

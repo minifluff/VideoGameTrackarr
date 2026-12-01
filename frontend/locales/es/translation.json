@@ -408,6 +408,28 @@
         "completed": "Completada",
         "failed": "Fallida"
       },
+      "logs": {
+        "open": "Registros",
+        "title": "Registros de ejecución",
+        "empty": "Aún no hay ejecuciones registradas.",
+        "retention": "Se conservan las {{count}} ejecuciones más recientes.",
+        "noLines": "Esta ejecución no registró nada.",
+        "loadError": "No se pudieron cargar los registros.",
+        "clear": "Borrar registros",
+        "clearTitle": "¿Borrar registros?",
+        "clearDescription": "Elimina todas las ejecuciones registradas de {{name}}. Una ejecución en curso conserva su registro. No se puede deshacer.",
+        "clearError": "No se pudieron borrar los registros. Inténtalo de nuevo.",
+        "status": {
+          "running": "En curso",
+          "completed": "Completada",
+          "failed": "Fallida"
+        },
+        "trigger": {
+          "manual": "Manual",
+          "scheduled": "Programada",
+          "catch_up": "Recuperación"
+        }
+      },
       "jobs": {
         "resyncAll": {
           "name": "Resincronizar juegos, colecciones y sagas",
@@ -520,7 +542,16 @@
       "confirmText": "Every owned copy's Acquired date will be replaced with its game's Date Added. This can't be undone.",
       "sync": "Sync",
       "success": "Updated {{count}} acquired dates",
-      "error": "Sync failed — nothing was changed."
+      "error": "Sync failed — nothing was changed.",
+      "resetTitle": "Restablecer importaciones de tiendas",
+      "resetDescription": "Elimina las entradas de sincronización de una tienda para que su próxima importación empiece desde cero y vuelva a obtenerlo todo. Tus juegos de la biblioteca se conservan.",
+      "resetButton": "Restablecer importación de {{store}}",
+      "resetConfirmTitle": "¿Restablecer la importación de {{store}}?",
+      "resetConfirmText": "Se eliminarán todas las entradas de sincronización de {{store}}, incluidas las ignoradas y las sin coincidencia. La próxima importación volverá a obtenerlo todo desde cero. Tus juegos de la biblioteca no se verán afectados. Esto no se puede deshacer.",
+      "resetSteamWishlistNote": "Las entradas de la lista de deseos de Steam también se eliminan: forman parte de la importación de Steam.",
+      "reset": "Restablecer",
+      "resetSuccess": "Importación de {{store}} restablecida: {{count}} entradas de sincronización eliminadas",
+      "resetError": "El restablecimiento falló: no se cambió nada."
     },
     "tagManager": {
       "description": "Elimina una etiqueta de forma permanente. Esto la quita de todos los juegos, dispositivos y accesorios que la tengan — no solo de uno. Para quitar una etiqueta de un solo elemento, usa el campo Etiquetas en la página de ese elemento.",
@@ -710,6 +741,8 @@
       "retroachievementsSaved": "Configuración de RetroAchievements guardada.",
       "retroachievementsSaveError": "No se pudo guardar la configuración de RetroAchievements. Inténtalo de nuevo.",
       "syncPlatformLabel": "Platform for imported games",
+      "syncPlatformAndroidLabel": "Platform for Android games",
+      "syncPlatformIosLabel": "Platform for iOS games",
       "syncPlatformHelper": "New games imported or synced from {{store}} land on this platform.",
       "syncPlatformDefault": "Default ({{name}})",
       "syncPlatformSaved": "Sync platform saved.",
@@ -1918,7 +1951,8 @@
       "relinkButton": "Vincular a un juego de tu biblioteca",
       "relinkDialogTitle": "Vincular a un juego de tu biblioteca",
       "relinkCreateButton": "Create a new game",
-      "syncAllButton": "Sincronizar todo"
+      "syncAllButton": "Sincronizar todo",
+      "platformNote": "PC and mobile titles are not differentiated — every title is listed once."
     },
     "saleTracked": {
       "heading": "Ofertas - seguidas",

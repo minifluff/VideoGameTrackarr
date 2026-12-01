@@ -408,6 +408,28 @@
         "completed": "Concluída",
         "failed": "Falhou"
       },
+      "logs": {
+        "open": "Registos",
+        "title": "Registos de execução",
+        "empty": "Ainda não há execuções registadas.",
+        "retention": "São mantidas as {{count}} execuções mais recentes.",
+        "noLines": "Esta execução não registou nada.",
+        "loadError": "Não foi possível carregar os registos.",
+        "clear": "Limpar registos",
+        "clearTitle": "Limpar registos?",
+        "clearDescription": "Apaga todas as execuções registadas de {{name}}. Uma execução em curso mantém o seu registo. Não pode ser desfeito.",
+        "clearError": "Não foi possível limpar os registos. Tente novamente.",
+        "status": {
+          "running": "Em curso",
+          "completed": "Concluída",
+          "failed": "Falhou"
+        },
+        "trigger": {
+          "manual": "Manual",
+          "scheduled": "Agendada",
+          "catch_up": "Recuperação"
+        }
+      },
       "jobs": {
         "resyncAll": {
           "name": "Ressincronizar jogos, coleções e séries",
@@ -520,7 +542,16 @@
       "confirmText": "Every owned copy's Acquired date will be replaced with its game's Date Added. This can't be undone.",
       "sync": "Sync",
       "success": "Updated {{count}} acquired dates",
-      "error": "Sync failed — nothing was changed."
+      "error": "Sync failed — nothing was changed.",
+      "resetTitle": "Repor importações das lojas",
+      "resetDescription": "Elimina as entradas de sincronização de uma loja para que a próxima importação comece do zero e volte a obter tudo. Os seus jogos da biblioteca são mantidos.",
+      "resetButton": "Repor importação da {{store}}",
+      "resetConfirmTitle": "Repor a importação da {{store}}?",
+      "resetConfirmText": "Todas as entradas de sincronização da {{store}} serão eliminadas, incluindo as ignoradas e as sem correspondência. A próxima importação voltará a obter tudo do zero. Os seus jogos da biblioteca não são afetados. Isto não pode ser desfeito.",
+      "resetSteamWishlistNote": "As entradas da lista de desejos do Steam também são eliminadas: fazem parte da importação do Steam.",
+      "reset": "Repor",
+      "resetSuccess": "Importação da {{store}} reposta — {{count}} entradas de sincronização eliminadas",
+      "resetError": "A reposição falhou — nada foi alterado."
     },
     "tagManager": {
       "description": "Elimina uma etiqueta de forma permanente. Isto remove-a de todos os jogos, dispositivos e acessórios que a tenham — não apenas de um. Para remover uma etiqueta de um único item, utilize o campo Etiquetas na página desse item.",
@@ -710,6 +741,8 @@
       "retroachievementsSaved": "Configurações do RetroAchievements salvas.",
       "retroachievementsSaveError": "Não foi possível salvar as configurações do RetroAchievements. Tente novamente.",
       "syncPlatformLabel": "Platform for imported games",
+      "syncPlatformAndroidLabel": "Platform for Android games",
+      "syncPlatformIosLabel": "Platform for iOS games",
       "syncPlatformHelper": "New games imported or synced from {{store}} land on this platform.",
       "syncPlatformDefault": "Default ({{name}})",
       "syncPlatformSaved": "Sync platform saved.",
@@ -1918,7 +1951,8 @@
       "relinkButton": "Vincular a um jogo da sua biblioteca",
       "relinkDialogTitle": "Vincular a um jogo da sua biblioteca",
       "relinkCreateButton": "Create a new game",
-      "syncAllButton": "Sincronizar tudo"
+      "syncAllButton": "Sincronizar tudo",
+      "platformNote": "PC and mobile titles are not differentiated — every title is listed once."
     },
     "saleTracked": {
       "heading": "Promoções - Monitorizadas",

@@ -24,6 +24,8 @@ class IntegrationsStatusResponse(CamelModel):
     steam_sync_platform_id: int | None
     gog_sync_platform_id: int | None
     epic_sync_platform_id: int | None
+    epic_android_sync_platform_id: int | None
+    epic_ios_sync_platform_id: int | None
 
 
 class UpdateSteamIdRequest(CamelModel):
@@ -73,6 +75,12 @@ class IgnoreResultResponse(CamelModel):
     ignored: int
     failed: int
     failures: list[SyncResultFailure]
+
+
+class ImportResetResponse(CamelModel):
+    # How many sync entries were deleted for that store. For Steam this counts
+    # library + wishlist entries together (see import_reset_service).
+    cleared: int
 
 
 class SteamStoreDetailsResponse(CamelModel):

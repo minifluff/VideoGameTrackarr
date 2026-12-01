@@ -59,15 +59,23 @@ def resolve_tag_platform(db: Session, platform_tags: list[str]) -> Platform | No
     """The platform Epic's catalog tags move this title to, or None when the tags leave
     it on the picked/default platform: Windows present — a title released for both PC
     and mobile is a PC game in this library — or no usable tags at all. Only a
-    mobile-only or Mac-only title moves, Android before iOS before Mac."""
+    mobile-only or Mac-only title moves, Android before iOS before Mac. A mobile-only
+    title lands on the platform picked for that kind under the Epic integration when
+    one is set, else the IGDB Android / iOS row."""
     tags = {tag.strip().lower() for tag in platform_tags or [] if isinstance(tag, str)}
     if not tags or "windows" in tags:
         return None
     if "android" in tags:
+        picked = integrations_service.resolve_epic_mobile_platform(db, "android")
+        if picked is not None:
+            return picked
         return platform_repository.get_or_create_by_igdb(
             db, igdb_id=_ANDROID_IGDB_PLATFORM_ID, name="Android", slug="android", abbreviation="Android"
         )
     if "ios" in tags:
+        picked = integrations_service.resolve_epic_mobile_platform(db, "ios")
+        if picked is not None:
+            return picked
         return platform_repository.get_or_create_by_igdb(
             db, igdb_id=_IOS_IGDB_PLATFORM_ID, name="iOS", slug="ios", abbreviation="iOS"
         )

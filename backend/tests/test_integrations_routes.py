@@ -5,6 +5,8 @@ import respx
 
 from app.core.config import get_settings
 from app.models.catalog import Game, GameCategory, Platform
+from app.models.epic import EpicLibraryEntry
+from app.models.gog import GogLibraryEntry
 from app.models.library import GameProgress, LibraryItem, LibraryStatus, MediaFormat
 from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
 
@@ -837,3 +839,94 @@ def test_unlink_steam_wishlist_entry_clears_the_match(auth_client, db_session):
     body = response.json()
     assert body["gameId"] is None
     assert body["status"] == "no_match"
+
+
+# --- Per-store import reset -----------------------------------------------------------
+
+
+def _seed_reset_fixture(db_session, seed_platform):
+    """One library game (Game + LibraryItem, must survive every reset) plus one
+    sync entry per store (Steam library + wishlist, GOG, Epic)."""
+    game = Game(igdb_id=233, name="Half-Life 2", slug="half-life-2", category=GameCategory.MAIN_GAME)
+    db_session.add(game)
+    db_session.commit()
+    db_session.add(
+        LibraryItem(game_id=game.id, platform_id=seed_platform.id, status=LibraryStatus.OWNED)
+    )
+    db_session.add(
+        SteamLibraryEntry(steam_app_id=220, steam_name="Half-Life 2", steam_playtime_minutes=0)
+    )
+    db_session.add(SteamWishlistEntry(steam_app_id=221, steam_name="Portal"))
+    db_session.add(GogLibraryEntry(gog_product_id=1207658695, gog_name="The Witcher 3"))
+    db_session.add(
+        EpicLibraryEntry(
+            epic_catalog_item_id="item-1", epic_namespace="ns-item-1", epic_name="Control"
+        )
+    )
+    db_session.commit()
+    return game
+
+
+def test_reset_imports_require_auth(client):
+    for path in (
+        "/api/integrations/steam/reset-import",
+        "/api/integrations/gog/reset-import",
+        "/api/integrations/epic/reset-import",
+    ):
+        response = client.post(path)
+
+        assert response.status_code == 401
+
+
+def test_reset_steam_import_deletes_library_and_wishlist_entries_only(
+    auth_client, db_session, seed_platform
+):
+    game = _seed_reset_fixture(db_session, seed_platform)
+
+    response = auth_client.post("/api/integrations/steam/reset-import")
+
+    assert response.status_code == 200
+    assert response.json() == {"cleared": 2}
+    assert db_session.query(SteamLibraryEntry).count() == 0
+    assert db_session.query(SteamWishlistEntry).count() == 0
+    assert db_session.query(GogLibraryEntry).count() == 1
+    assert db_session.query(EpicLibraryEntry).count() == 1
+    assert db_session.get(Game, game.id) is not None
+    assert db_session.query(LibraryItem).filter(LibraryItem.game_id == game.id).count() == 1
+
+
+def test_reset_gog_import_deletes_gog_entries_only(auth_client, db_session, seed_platform):
+    game = _seed_reset_fixture(db_session, seed_platform)
+
+    response = auth_client.post("/api/integrations/gog/reset-import")
+
+    assert response.status_code == 200
+    assert response.json() == {"cleared": 1}
+    assert db_session.query(GogLibraryEntry).count() == 0
+    assert db_session.query(SteamLibraryEntry).count() == 1
+    assert db_session.query(SteamWishlistEntry).count() == 1
+    assert db_session.query(EpicLibraryEntry).count() == 1
+    assert db_session.get(Game, game.id) is not None
+    assert db_session.query(LibraryItem).filter(LibraryItem.game_id == game.id).count() == 1
+
+
+def test_reset_epic_import_deletes_epic_entries_only(auth_client, db_session, seed_platform):
+    game = _seed_reset_fixture(db_session, seed_platform)
+
+    response = auth_client.post("/api/integrations/epic/reset-import")
+
+    assert response.status_code == 200
+    assert response.json() == {"cleared": 1}
+    assert db_session.query(EpicLibraryEntry).count() == 0
+    assert db_session.query(SteamLibraryEntry).count() == 1
+    assert db_session.query(SteamWishlistEntry).count() == 1
+    assert db_session.query(GogLibraryEntry).count() == 1
+    assert db_session.get(Game, game.id) is not None
+    assert db_session.query(LibraryItem).filter(LibraryItem.game_id == game.id).count() == 1
+
+
+def test_reset_steam_import_with_no_entries_clears_zero(auth_client):
+    response = auth_client.post("/api/integrations/steam/reset-import")
+
+    assert response.status_code == 200
+    assert response.json() == {"cleared": 0}

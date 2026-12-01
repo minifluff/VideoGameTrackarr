@@ -77,6 +77,16 @@ class User(TimestampMixin, Base):
     epic_sync_platform_id: Mapped[int | None] = mapped_column(
         Integer, comment="Platform Epic Store Sync lands new copies on — null means PC (Microsoft Windows)"
     )
+    # The platform Epic Android-only / iOS-only titles land on, chosen on the
+    # Integrations page under the Epic section. Null means the store default
+    # for that kind (the IGDB Android / iOS row). Same no-foreign-key rule as
+    # the per-store picks above.
+    epic_android_sync_platform_id: Mapped[int | None] = mapped_column(
+        Integer, comment="Platform Epic Android-only titles land on — null means the IGDB Android row"
+    )
+    epic_ios_sync_platform_id: Mapped[int | None] = mapped_column(
+        Integer, comment="Platform Epic iOS-only titles land on — null means the IGDB iOS row"
+    )
     playnite_smb_path: Mapped[str | None] = mapped_column(
         String(1024), comment="SMB/network path to the Playnite data folder (e.g. \\\\server\\share\\Playnite)"
     )

@@ -8,11 +8,16 @@ from app.repositories import platform_repository
 from app.schemas.integrations import IntegrationsStatusResponse
 
 # The store keys the sync-platform picker accepts, each mapped to its column on
-# the user row — the routes pass one of these through verbatim.
+# the user row — the routes pass one of these through verbatim. "epic-android"
+# and "epic-ios" are the Epic section's per-kind pickers for Android-only and
+# iOS-only titles (not whole-store picks, so resolve_sync_platform never sees
+# them — resolve_epic_mobile_platform does).
 SYNC_PLATFORM_COLUMNS = {
     "steam": "steam_sync_platform_id",
     "gog": "gog_sync_platform_id",
     "epic": "epic_sync_platform_id",
+    "epic-android": "epic_android_sync_platform_id",
+    "epic-ios": "epic_ios_sync_platform_id",
 }
 
 
@@ -37,6 +42,8 @@ def get_status(user: User) -> IntegrationsStatusResponse:
         steam_sync_platform_id=user.steam_sync_platform_id,
         gog_sync_platform_id=user.gog_sync_platform_id,
         epic_sync_platform_id=user.epic_sync_platform_id,
+        epic_android_sync_platform_id=user.epic_android_sync_platform_id,
+        epic_ios_sync_platform_id=user.epic_ios_sync_platform_id,
     )
 
 
@@ -60,6 +67,18 @@ def set_sync_platform(db: Session, user: User, store: str, platform_id: int | No
     db.commit()
     db.refresh(user)
     return user
+
+
+def resolve_epic_mobile_platform(db: Session, kind: str) -> Platform | None:
+    """The platform an Epic Android-only (kind="android") or iOS-only (kind="ios")
+    title lands on: the stored pick when it still resolves to a platform row,
+    else None — the caller falls back to the IGDB Android / iOS row. Only
+    future imports use it — already-synced copies are never repointed."""
+    user = db.scalars(select(User)).first()
+    stored_id = getattr(user, SYNC_PLATFORM_COLUMNS[f"epic-{kind}"], None) if user is not None else None
+    if stored_id is not None:
+        return db.get(Platform, stored_id)
+    return None
 
 
 def resolve_sync_platform(db: Session, store: str) -> Platform:

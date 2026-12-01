@@ -49,6 +49,7 @@ vi.mock("../../hooks/useIntegrations", () => ({
   }),
   useUpdateSteamId: () => ({ mutateAsync: saveSteamId, isPending: false }),
   useUpdateSyncPlatform: () => ({ mutateAsync: saveSyncPlatform, isPending: false }),
+  useUpdateEpicMobileSyncPlatform: () => idleMutation(),
   useConnectGog: () => idleMutation(),
   useDisconnectGog: () => idleMutation(),
   useGogStatus: () => ({
@@ -87,6 +88,9 @@ vi.mock("../../hooks/useJobs", () => ({
   useRunJob: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useAcknowledgeJobStatus: () => ({ mutateAsync: vi.fn() }),
   useUpdateJobSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useJobLogs: () => ({ data: [], isLoading: false, isError: false }),
+  useJobLog: () => ({ data: undefined, isLoading: false, isError: false }),
+  useClearJobLogs: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 function idleJob(id: string): JobSummary {

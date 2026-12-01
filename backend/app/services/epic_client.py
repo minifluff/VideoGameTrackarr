@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import time
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, urlparse
@@ -8,6 +9,8 @@ import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.services.exceptions import ConflictError
+
+logger = logging.getLogger(__name__)
 
 # Epic has no public API for a player's own library, so this signs in the way the open-source
 # Epic launchers do (Legendary, Heroic): with the Epic Games launcher's own OAuth client, whose
@@ -22,6 +25,11 @@ EPIC_LIBRARY_URL = "https://library-service.live.use1a.on.epicgames.com/library/
 EPIC_CATALOG_URL = (
     "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{namespace}/bulk/items"
 )
+# Single catalog item, for the temporary 112 Operator diagnostic probe: the bulk
+# lookup omits whole games, and this endpoint may still know them by id.
+EPIC_CATALOG_ITEM_URL = (
+    "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{namespace}/items/{item_id}"
+)
 # Epic's services expect the launcher's user agent from the launcher's client.
 EPIC_USER_AGENT = "UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit"
 EPIC_LOGIN_URL = "https://www.epicgames.com/id/login?redirectUrl=" + quote(
@@ -30,10 +38,19 @@ EPIC_LOGIN_URL = "https://www.epicgames.com/id/login?redirectUrl=" + quote(
 
 # The Unreal Engine marketplace's namespace: assets, not games.
 _UNREAL_NAMESPACE = "ue"
-# How many catalog items go into one bulk lookup.
+# How many catalog items go into one bulk lookup. Left at 50: the request shape
+# is unchanged, so there is no new risk of the catalog service rejecting a
+# longer id list — the speedup comes from fetching batches concurrently, not
+# from bigger ones.
 _CATALOG_BATCH_SIZE = 50
-# A short pause between catalog lookups (one per namespace), to stay polite.
+# A short pause between catalog lookups starting (one per namespace batch), to
+# stay polite. Lookups run concurrently (see _CATALOG_CONCURRENCY), so this
+# spaces request starts rather than serialising whole round trips.
 _CATALOG_PACE_SECONDS = 0.2
+# At most this many catalog bulk lookups in flight at once.
+_CATALOG_CONCURRENCY = 4
+# At most this many single-item diagnostic probes in flight at once.
+_PROBE_CONCURRENCY = 8
 # The box art kinds the catalog offers, best first.
 _COVER_IMAGE_TYPES = ("DieselGameBoxTall", "OfferImageTall", "DieselStoreFrontTall", "Thumbnail")
 
@@ -165,8 +182,10 @@ class EpicClient:
         self._access_token_expires_at = now + tokens.expires_in
         return tokens.access_token
 
-    @_retryable
-    async def _get(self, url: str, params: dict[str, str]) -> dict:
+    async def _get_once(self, url: str, params: dict[str, str]) -> dict:
+        """One authenticated GET, no retries. _get is the retried form of this;
+        the diagnostic probe calls this directly, because a 404 from it is an
+        answer, not a transient failure worth retrying."""
         access_token = await self._access_token()
         try:
             response = await self._http.get(url, params=params, headers={"Authorization": f"bearer {access_token}"})
@@ -178,6 +197,41 @@ class EpicClient:
                 ) from exc
             raise
         return response.json()
+
+    @_retryable
+    async def _get(self, url: str, params: dict[str, str]) -> dict:
+        return await self._get_once(url, params)
+
+    async def _fetch_catalog_batch(self, namespace: str, batch: list[str], semaphore: asyncio.Semaphore) -> dict:
+        """One bulk catalog lookup, capped by the semaphore so only a few run at once."""
+        async with semaphore:
+            return await self._get(
+                EPIC_CATALOG_URL.format(namespace=namespace),
+                {
+                    "id": ",".join(batch),
+                    "includeMainGameDetails": "true",
+                    "country": "US",
+                    "locale": "en",
+                },
+            )
+
+    async def _probe_single_item(self, missing: dict, semaphore: asyncio.Semaphore) -> tuple[str, dict | Exception]:
+        """One attempt at the single-item endpoint for a catalog-missing id.
+        TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+        Deliberately _get_once, not the retried _get: a 404 means the endpoint
+        doesn't know the id, and retrying it (3 attempts with backoff, per
+        missing id) would add minutes to the import. Any failure is returned,
+        not raised — the caller logs it and the import goes on."""
+        item_id = str(missing.get("catalogItemId"))
+        namespace = str(missing.get("namespace"))
+        async with semaphore:
+            try:
+                return item_id, await self._get_once(
+                    EPIC_CATALOG_ITEM_URL.format(namespace=namespace, item_id=item_id),
+                    {"country": "US", "locale": "en"},
+                )
+            except (httpx.HTTPStatusError, EpicAuthError, httpx.TransportError) as exc:
+                return item_id, exc
 
     async def get_owned_games(self) -> list[EpicOwnedGame]:
         """Every game in the account: the library's records, then the catalog for their names,
@@ -191,13 +245,39 @@ class EpicClient:
         set (see _games_from_missing_records)."""
         records: list[dict] = []
         cursor: str | None = None
+        # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+        library_pages = 0
+        library_total_count: int | str = "absent"
+        library_metadata_keys: set[str] = set()
         while True:
             params = {"includeMetadata": "true", **({"cursor": cursor} if cursor else {})}
             page = await self._get(EPIC_LIBRARY_URL, params)
-            records += page.get("records") or []
-            cursor = (page.get("responseMetadata") or {}).get("nextCursor")
+            page_records = page.get("records") or []
+            records += page_records
+            metadata = page.get("responseMetadata") or {}
+            if isinstance(metadata, dict):
+                library_metadata_keys.update(metadata)
+                if library_total_count == "absent" and "totalCount" in metadata:
+                    library_total_count = metadata.get("totalCount")
+            cursor = metadata.get("nextCursor") if isinstance(metadata, dict) else None
+            library_pages += 1
+            # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+            logger.info(
+                "EPIC-DIAG library page %s: %s records, nextCursor=%s",
+                library_pages,
+                len(page_records),
+                "present" if cursor else "absent",
+            )
             if not cursor:
                 break
+        # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+        logger.info(
+            "EPIC-DIAG library fetch complete: %s records in %s pages, totalCount=%s, responseMetadataKeys=%s",
+            len(records),
+            library_pages,
+            library_total_count,
+            sorted(library_metadata_keys),
+        )
 
         by_namespace: dict[str, dict[str, dict]] = {}
         for record in records:
@@ -208,36 +288,79 @@ class EpicClient:
 
         games: list[EpicOwnedGame] = []
         missing_records: list[dict] = []
-        for index, (namespace, items) in enumerate(by_namespace.items()):
+        # The bulk lookups run concurrently — batch starts still spaced
+        # _CATALOG_PACE_SECONDS apart, at most _CATALOG_CONCURRENCY in flight
+        # — then are processed in namespace/batch order, so the rows are
+        # identical to the old sequential fetch. Only the wall time changes:
+        # ~19 sequential round trips become ~4s of overlapping ones.
+        catalog_semaphore = asyncio.Semaphore(_CATALOG_CONCURRENCY)
+        fetches: list[tuple[str, dict[str, dict], list[str], asyncio.Task[dict]]] = []
+        first_fetch = True
+        for namespace, items in by_namespace.items():
             item_ids = list(items)
             for start in range(0, len(item_ids), _CATALOG_BATCH_SIZE):
-                if index or start:
+                if not first_fetch:
                     await asyncio.sleep(_CATALOG_PACE_SECONDS)
+                first_fetch = False
                 batch = item_ids[start : start + _CATALOG_BATCH_SIZE]
-                catalog = await self._get(
-                    EPIC_CATALOG_URL.format(namespace=namespace),
-                    {
-                        "id": ",".join(batch),
-                        "includeMainGameDetails": "true",
-                        "country": "US",
-                        "locale": "en",
-                    },
+                fetches.append(
+                    (
+                        namespace,
+                        items,
+                        batch,
+                        asyncio.create_task(self._fetch_catalog_batch(namespace, batch, catalog_semaphore)),
+                    )
                 )
-                for item_id in batch:
-                    if item_id not in catalog:
-                        missing_records.append(items[item_id])
-                for item_id, item in catalog.items():
-                    if _is_base_game(item):
-                        games.append(
-                            EpicOwnedGame(
-                                catalog_item_id=item_id,
-                                namespace=namespace,
-                                product_id=_str_or_none(items[item_id].get("productId")),
-                                name=str(item.get("title") or item_id),
-                                cover_url=_cover_url(item),
-                                platform_tags=_platform_tags(item),
-                            )
+        catalogs = await asyncio.gather(*(task for _, _, _, task in fetches), return_exceptions=True)
+        for (namespace, items, batch, _), catalog in zip(fetches, catalogs, strict=True):
+            if isinstance(catalog, BaseException):
+                raise catalog
+            for item_id in batch:
+                if item_id not in catalog:
+                    missing_records.append(items[item_id])
+            for item_id, item in catalog.items():
+                if _is_base_game(item):
+                    games.append(
+                        EpicOwnedGame(
+                            catalog_item_id=item_id,
+                            namespace=namespace,
+                            product_id=_str_or_none(items[item_id].get("productId")),
+                            name=str(item.get("title") or item_id),
+                            cover_url=_cover_url(item),
+                            platform_tags=_platform_tags(item),
                         )
+                    )
+        # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+        # The single-item catalog endpoint may return titles the bulk lookup omits
+        # (which would also identify the title-less "Live" records): probe each
+        # catalog-missing id once and log what comes back. A miss never fails the
+        # import; the surfaced rows below are unchanged by this probe. The probes
+        # run concurrently and log in missing-record order; each is a single
+        # attempt (see _probe_single_item), so ~210 missing ids cost seconds,
+        # not the minutes the retried probe used to add.
+        probe_semaphore = asyncio.Semaphore(_PROBE_CONCURRENCY)
+        probe_results = await asyncio.gather(
+            *(self._probe_single_item(missing, probe_semaphore) for missing in missing_records)
+        )
+        for item_id, result in probe_results:
+            if isinstance(result, httpx.HTTPStatusError):
+                status = result.response.status_code
+                if status == 404:
+                    # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+                    logger.info("EPIC-DIAG single-item %s not found (HTTP 404)", item_id)
+                else:
+                    # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+                    logger.info("EPIC-DIAG single-item %s error HTTP %s", item_id, status)
+            elif isinstance(result, Exception):
+                # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+                logger.info("EPIC-DIAG single-item %s error: %s", item_id, result)
+            else:
+                # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
+                logger.info(
+                    "EPIC-DIAG single-item %s found title=%s",
+                    item_id,
+                    result.get("title") if isinstance(result, dict) else None,
+                )
         games.extend(_games_from_missing_records(missing_records))
         return games
 

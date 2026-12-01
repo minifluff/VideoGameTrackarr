@@ -41,16 +41,24 @@ let integrationsStatus = {
   epicConnected: false,
   epicDisplayName: null,
   epicSyncPlatformId: null as number | null,
+  epicAndroidSyncPlatformId: null as number | null,
+  epicIosSyncPlatformId: null as number | null,
 };
 const connect = vi.fn();
 const disconnect = vi.fn();
 const saveSyncPlatform = vi.fn();
+const saveAndroidSyncPlatform = vi.fn();
+const saveIosSyncPlatform = vi.fn();
 vi.mock("../../hooks/useIntegrations", () => ({
   useEpicStatus: () => ({ data: status }),
   useConnectEpic: () => ({ mutateAsync: connect, isPending: false }),
   useDisconnectEpic: () => ({ mutateAsync: disconnect, isPending: false }),
   useIntegrationsStatus: () => ({ data: integrationsStatus }),
   useUpdateSyncPlatform: () => ({ mutateAsync: saveSyncPlatform, isPending: false }),
+  useUpdateEpicMobileSyncPlatform: (kind: "android" | "ios") => ({
+    mutateAsync: kind === "android" ? saveAndroidSyncPlatform : saveIosSyncPlatform,
+    isPending: false,
+  }),
 }));
 
 // The section renders its epic_import job's JobCard, which reads its job
@@ -64,6 +72,9 @@ vi.mock("../../hooks/useJobs", () => ({
   useRunJob: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useAcknowledgeJobStatus: () => ({ mutateAsync: vi.fn() }),
   useUpdateJobSchedule: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useJobLogs: () => ({ data: [], isLoading: false, isError: false }),
+  useJobLog: () => ({ data: undefined, isLoading: false, isError: false }),
+  useClearJobLogs: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 function idleJob(id: string): JobSummary {
@@ -109,6 +120,8 @@ describe("EpicConnectSection", () => {
       epicConnected: false,
       epicDisplayName: null,
       epicSyncPlatformId: null,
+      epicAndroidSyncPlatformId: null,
+      epicIosSyncPlatformId: null,
     };
     vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
   });
@@ -215,6 +228,73 @@ describe("EpicConnectSection", () => {
     );
 
     expect(saveSyncPlatform).toHaveBeenCalledWith(null);
+  });
+
+  it("shows the stored Android and iOS sync platforms and saves each on change", async () => {
+    const user = userEvent.setup();
+    status = { connected: true, displayName: "Jill", loginUrl: LOGIN_URL };
+    integrationsStatus = {
+      ...integrationsStatus,
+      epicConnected: true,
+      epicAndroidSyncPlatformId: 1,
+      epicIosSyncPlatformId: 3,
+    };
+    renderSection();
+
+    expect(
+      screen.getByRole("combobox", { name: "Platform for Android games" })
+    ).toHaveTextContent("Steam");
+    expect(screen.getByRole("combobox", { name: "Platform for iOS games" })).toHaveTextContent(
+      "GOG Galaxy"
+    );
+    expect(
+      screen.getByText("New games imported or synced from Epic (Android) land on this platform.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("New games imported or synced from Epic (iOS) land on this platform.")
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Platform for Android games" }));
+    await user.click(await screen.findByRole("option", { name: "GOG Galaxy" }));
+    expect(saveAndroidSyncPlatform).toHaveBeenCalledWith(3);
+    expect(saveIosSyncPlatform).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("combobox", { name: "Platform for iOS games" }));
+    await user.click(await screen.findByRole("option", { name: "Steam" }));
+    expect(saveIosSyncPlatform).toHaveBeenCalledWith(1);
+    expect(saveAndroidSyncPlatform).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves null when the Android Default option is picked", async () => {
+    const user = userEvent.setup();
+    status = { connected: true, displayName: "Jill", loginUrl: LOGIN_URL };
+    integrationsStatus = {
+      ...integrationsStatus,
+      epicConnected: true,
+      epicAndroidSyncPlatformId: 1,
+    };
+    renderSection();
+
+    await user.click(screen.getByRole("combobox", { name: "Platform for Android games" }));
+    await user.click(await screen.findByRole("option", { name: "Default (Android)" }));
+
+    expect(saveAndroidSyncPlatform).toHaveBeenCalledWith(null);
+  });
+
+  it("saves null when the iOS Default option is picked", async () => {
+    const user = userEvent.setup();
+    status = { connected: true, displayName: "Jill", loginUrl: LOGIN_URL };
+    integrationsStatus = {
+      ...integrationsStatus,
+      epicConnected: true,
+      epicIosSyncPlatformId: 3,
+    };
+    renderSection();
+
+    await user.click(screen.getByRole("combobox", { name: "Platform for iOS games" }));
+    await user.click(await screen.findByRole("option", { name: "Default (iOS)" }));
+
+    expect(saveIosSyncPlatform).toHaveBeenCalledWith(null);
   });
 
   it("renders the Epic import job card in the section body with its status and Run button", () => {

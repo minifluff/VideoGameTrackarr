@@ -12,6 +12,8 @@ export interface IntegrationsStatus {
   epicConnected: boolean;
   epicDisplayName: string | null;
   epicSyncPlatformId: number | null;
+  epicAndroidSyncPlatformId: number | null;
+  epicIosSyncPlatformId: number | null;
   itadConfigured: boolean;
   itadCountry: string;
   platpricesConfigured: boolean;
@@ -39,6 +41,17 @@ export async function updateSyncPlatform(
 ): Promise<IntegrationsStatus> {
   const response = await apiClient.put<IntegrationsStatus>(
     `/api/integrations/${store}/sync-platform`,
+    { platformId }
+  );
+  return response.data;
+}
+
+export async function updateEpicMobileSyncPlatform(
+  kind: "android" | "ios",
+  platformId: number | null
+): Promise<IntegrationsStatus> {
+  const response = await apiClient.put<IntegrationsStatus>(
+    `/api/integrations/epic/sync-platform/${kind}`,
     { platformId }
   );
   return response.data;
@@ -485,5 +498,28 @@ export async function relinkEpicEntry(catalogItemId: string, gameId: number): Pr
 
 export async function unlinkEpicEntry(catalogItemId: string): Promise<EpicEntry> {
   const response = await apiClient.post<EpicEntry>(epicEntryUrl(catalogItemId, "unlink"));
+  return response.data;
+}
+
+// --- Per-store import reset (Hidden settings) ----------------------------------------
+// Deletes one store's sync entries so its next import starts from scratch.
+// The user's library games are never touched; Steam's reset also deletes its
+// wishlist entries, which are part of the Steam import.
+export interface ImportResetResult {
+  cleared: number;
+}
+
+export async function resetSteamImport(): Promise<ImportResetResult> {
+  const response = await apiClient.post<ImportResetResult>("/api/integrations/steam/reset-import");
+  return response.data;
+}
+
+export async function resetGogImport(): Promise<ImportResetResult> {
+  const response = await apiClient.post<ImportResetResult>("/api/integrations/gog/reset-import");
+  return response.data;
+}
+
+export async function resetEpicImport(): Promise<ImportResetResult> {
+  const response = await apiClient.post<ImportResetResult>("/api/integrations/epic/reset-import");
   return response.data;
 }
