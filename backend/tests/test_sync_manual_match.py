@@ -403,14 +403,14 @@ def test_epic_import_leaves_an_entry_with_no_manual_candidate_unmatched(db_sessi
     assert epic_repository.get_entry(db_session, "item-1").game_id is None
 
 
-def test_epic_import_does_not_link_a_manual_game_claimed_by_another_entry(db_session, test_user, monkeypatch):
-    # The manual game is already linked to a different Epic entry — a second entry
-    # with the same name must not steal it (the relink endpoint refuses the same
-    # duplicate with a ConflictError).
+def test_epic_import_links_a_second_entry_to_the_same_manual_game(db_session, test_user, monkeypatch):
+    # The PC and Android listings of one title are two entries with the same
+    # name — the fallback links both to the one hand-added game.
     game = _manual_game(db_session, "Hades", "hades")
+    game_id = game.id  # captured before run() below closes db_session
     db_session.add(
         EpicLibraryEntry(
-            epic_catalog_item_id="item-0", epic_namespace="ns-item-0", epic_name="Hades", game_id=game.id
+            epic_catalog_item_id="item-0", epic_namespace="ns-item-0", epic_name="Hades", game_id=game_id
         )
     )
     db_session.commit()
@@ -421,4 +421,4 @@ def test_epic_import_does_not_link_a_manual_game_claimed_by_another_entry(db_ses
     epic_jobs.run(lambda: db_session)
 
     entries = {entry.epic_catalog_item_id: entry.game_id for entry in db_session.query(EpicLibraryEntry).all()}
-    assert entries == {"item-0": game.id, "item-1": None}
+    assert entries == {"item-0": game_id, "item-1": game_id}

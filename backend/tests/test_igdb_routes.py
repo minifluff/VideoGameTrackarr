@@ -6,6 +6,7 @@ from PIL import Image
 
 from app.core.config import UPLOADS_DIR
 from app.models.catalog import Game, GameCategory
+from app.models.epic import EpicLibraryEntry
 from app.models.library import GameProgress, GameTag, LibraryItem, LibraryStatus, Note, PlayStatus, Tag
 from app.services import upload_service
 from app.services.igdb_client import IGDB_API_BASE, IGDB_TOKEN_URL
@@ -636,6 +637,37 @@ def test_merge_into_igdb_moves_user_data_and_deletes_source(auth_client, db_sess
     assert db_session.get(Game, manual_game.id) is None
     assert db_session.query(LibraryItem).filter_by(game_id=seed_game.id).one().status == LibraryStatus.OWNED
     assert db_session.query(Note).filter_by(game_id=seed_game.id).one().body == "My placeholder notes"
+
+
+def test_merge_into_igdb_moves_every_epic_entry_to_the_target(auth_client, db_session, seed_game):
+    # Dual listings: the source's Android entry and the target's PC entry are
+    # two entries for one game after the merge — neither is dropped.
+    manual_game = Game(name="112 Operator (custom)", category=None)
+    db_session.add(manual_game)
+    db_session.commit()
+    db_session.add_all(
+        [
+            EpicLibraryEntry(
+                epic_catalog_item_id="item-pc",
+                epic_namespace="ns",
+                epic_name="112 Operator",
+                game_id=seed_game.id,
+            ),
+            EpicLibraryEntry(
+                epic_catalog_item_id="item-android",
+                epic_namespace="ns",
+                epic_name="112 Operator",
+                game_id=manual_game.id,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    response = auth_client.post(f"/api/games/{manual_game.id}/merge-into-igdb", json={"igdbId": seed_game.igdb_id})
+
+    assert response.status_code == 200
+    entries = {entry.epic_catalog_item_id: entry.game_id for entry in db_session.query(EpicLibraryEntry).all()}
+    assert entries == {"item-pc": seed_game.id, "item-android": seed_game.id}
 
 
 def test_merge_into_igdb_dedupes_a_tag_shared_by_both_entries(auth_client, db_session, seed_game):

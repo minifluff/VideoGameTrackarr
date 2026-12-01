@@ -17,7 +17,7 @@ from app.services.epic_client import (
     EpicNotConnectedError,
     extract_code,
 )
-from app.services.exceptions import ConflictError, NotFoundError
+from app.services.exceptions import NotFoundError
 
 # The storefront label the copy dialog offers (see storefront_matching.py), so price tracking
 # and the PC · Epic Games Store card pick these copies up.
@@ -108,8 +108,10 @@ def list_entries(db: Session) -> list[EpicEntryWithStatus]:
 
 def sync_entries(db: Session, catalog_item_ids: list[str]) -> dict[str, Any]:
     """The explicit, confirmed "Sync" from the Epic Store Sync page: adds an owned
-    Digital/Epic Games Store copy for each matched game that doesn't have one. A NO_MATCH or
-    already-synced id is a harmless no-op, so a bulk selection never fails on such a row."""
+    Digital/Epic Games Store copy for each matched game that doesn't have one on that
+    entry's platform. One game sold as separate per-platform listings gets one copy
+    per platform. A NO_MATCH or already-synced id is a harmless no-op, so a bulk
+    selection never fails on such a row."""
     synced = 0
     failures: list[dict[str, Any]] = []
     for catalog_item_id in catalog_item_ids:
@@ -149,13 +151,13 @@ def ignore_entries(db: Session, catalog_item_ids: list[str]) -> dict[str, Any]:
 
 
 def relink_entry(db: Session, catalog_item_id: str, game_id: int) -> EpicEntryWithStatus:
-    """Points an entry at a different game, for when IGDB's Epic mapping is wrong or missing."""
+    """Points an entry at a different game, for when IGDB's Epic mapping is wrong or missing.
+    Several Epic entries may point at the same game: one game is sold as separate
+    per-platform listings (PC, Android, iOS), each its own owned copy on its platform —
+    so, unlike the other stores, there is no already-linked conflict here."""
     entry = _require_entry(db, catalog_item_id)
     if game_repository.get_game(db, game_id) is None:
         raise NotFoundError(f"Game {game_id} not found")
-    existing = epic_repository.get_entry_by_game_id(db, game_id)
-    if existing is not None and existing.epic_catalog_item_id != catalog_item_id:
-        raise ConflictError(f"Game {game_id} is already linked to a different Epic entry")
     epic_repository.set_game_id(db, entry, game_id)
     db.commit()
     return _with_status(db, entry)
@@ -169,11 +171,12 @@ def unlink_entry(db: Session, catalog_item_id: str) -> EpicEntryWithStatus:
 
 
 def link_custom_game(db: Session, catalog_item_id: str, game_id: int) -> None:
-    """Best-effort link from "Add as custom game". A missing or already-claimed entry is a
-    silent no-op: linking is a bonus, not a requirement for creating the game. The caller
-    commits."""
+    """Best-effort link from "Add as custom game". A missing entry is a silent no-op:
+    linking is a bonus, not a requirement for creating the game. Several Epic entries
+    may point at the same game (the per-platform listings of one title), so a game
+    another Epic entry already claims is linked too. The caller commits."""
     entry = epic_repository.get_entry(db, catalog_item_id)
-    if entry is not None and entry.game_id is None and epic_repository.get_entry_by_game_id(db, game_id) is None:
+    if entry is not None and entry.game_id is None:
         epic_repository.set_game_id(db, entry, game_id)
 
 
@@ -184,26 +187,32 @@ def _set_ignored(db: Session, catalog_item_id: str, ignored: bool) -> EpicEntryW
     return _with_status(db, entry)
 
 
-def _find_epic_library_item(db: Session, game_id: int) -> LibraryItem | None:
-    """The owned copy Epic Store Sync is responsible for (Digital, storefront Epic Games
-    Store), matched on format + storefront rather than platform, like GOG Sync."""
+def _find_epic_library_item(db: Session, game_id: int, platform_id: int) -> LibraryItem | None:
+    """The owned copy Epic Store Sync is responsible for on one platform (Digital,
+    storefront Epic Games Store). One game is sold as separate per-platform listings,
+    so each entry owns the copy on its own effective platform — a PC copy does not
+    satisfy the Android entry, and vice versa. A copy the user repointed to another
+    platform is not found here: it belongs to no entry, and the entry's own platform
+    copy is recreated on the next sync instead (sync never moves or deletes copies)."""
     return next(
         (
             item
             for item in library_item_repository.list_library_items(db, game_id, status=LibraryStatus.OWNED)
-            if item.format == MediaFormat.DIGITAL and item.digital_storefront == EPIC_STOREFRONT
+            if item.format == MediaFormat.DIGITAL
+            and item.digital_storefront == EPIC_STOREFRONT
+            and item.platform_id == platform_id
         ),
         None,
     )
 
 
 def _sync_one(db: Session, entry: EpicLibraryEntry) -> None:
-    if _find_epic_library_item(db, entry.game_id) is None:
-        # New copies land on the platform the entry's catalog tags decided (mobile/
-        # Mac-only titles), else the platform picked for Epic Store Sync — PC
-        # (Microsoft Windows) when none is picked; the user can repoint it.
-        # Already-synced copies are never repointed.
-        platform = effective_platform(db, entry)
+    # New copies land on the platform the entry's catalog tags decided (mobile/
+    # Mac-only titles), else the platform picked for Epic Store Sync — PC
+    # (Microsoft Windows) when none is picked; the user can repoint it.
+    # Already-synced copies are never repointed.
+    platform = effective_platform(db, entry)
+    if _find_epic_library_item(db, entry.game_id, platform.id) is None:
         library_service.add_library_item(
             db,
             entry.game_id,
@@ -219,7 +228,7 @@ def _with_status(db: Session, entry: EpicLibraryEntry) -> EpicEntryWithStatus:
         return EpicEntryWithStatus(entry, EpicEntryStatus.IGNORED)
     if entry.game_id is None or entry.game is None:
         return EpicEntryWithStatus(entry, EpicEntryStatus.NO_MATCH)
-    if _find_epic_library_item(db, entry.game_id) is None:
+    if _find_epic_library_item(db, entry.game_id, effective_platform(db, entry).id) is None:
         return EpicEntryWithStatus(entry, EpicEntryStatus.NEW)
     return EpicEntryWithStatus(entry, EpicEntryStatus.UP_TO_DATE)
 

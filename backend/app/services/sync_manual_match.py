@@ -23,7 +23,9 @@ and the user can always relink by hand:
   linked by another entry of the same store, so the fallback can never create the
   duplicate link relink_entry refuses with a ConflictError. (Cross-store links are
   fine — the same game owned on Steam and GOG is two entries pointing at one game —
-  so the exclusion is per store, supplied by the caller.)
+  so the exclusion is per store, supplied by the caller. Epic passes no exclusion:
+  several Epic entries may point at one game — the per-platform listings of a
+  single title — so its fallback links a second entry to an already-linked game.)
 """
 
 from collections.abc import Collection

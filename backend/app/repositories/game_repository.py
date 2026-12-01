@@ -1031,14 +1031,12 @@ def merge_game(db: Session, source: Game, target: Game) -> None:
     db.execute(update(GameGuide).where(GameGuide.game_id == source.id).values(game_id=target.id))
     db.execute(update(GameTag).where(GameTag.game_id == source.id).values(game_id=target.id))
     db.execute(update(Game).where(Game.parent_game_id == source.id).values(parent_game_id=target.id))
-    # An Epic Store Sync match follows the game, unless the target already has one of
-    # its own (then the source's match is dropped, not duplicated). Fork note: the
-    # fork's GOG entries are not moved by merge — a pre-existing fork gap, unchanged here.
-    target_has_epic = db.scalar(select(exists().where(EpicLibraryEntry.game_id == target.id)))
+    # An Epic Store Sync match follows the game: several Epic entries may point at
+    # one game (the per-platform listings of a single title), so every source
+    # entry moves to the target. (The fork's GOG entries are not moved by merge —
+    # a pre-existing fork gap, unchanged here.)
     db.execute(
-        update(EpicLibraryEntry)
-        .where(EpicLibraryEntry.game_id == source.id)
-        .values(game_id=None if target_has_epic else target.id)
+        update(EpicLibraryEntry).where(EpicLibraryEntry.game_id == source.id).values(game_id=target.id)
     )
     db.delete(source)
     db.flush()

@@ -225,8 +225,12 @@ def test_an_already_synced_copy_is_never_repointed(db_session, test_user):
 
     epic_service.sync_entries(db_session, ["item-1"])
 
-    assert db_session.query(LibraryItem).count() == 1
-    assert _synced_platform(db_session).slug == "win"
+    # The PC copy keeps its platform — sync never repoints — and the Android
+    # entry creates its own Android copy instead of claiming the PC one.
+    items = db_session.query(LibraryItem).order_by(LibraryItem.id).all()
+    assert len(items) == 2
+    assert db_session.get(Platform, items[0].platform_id).slug == "win"
+    assert db_session.get(Platform, items[1].platform_id).slug == "android"
 
 
 def test_a_deleted_stored_platform_falls_back_to_the_pick(db_session, test_user):
@@ -434,3 +438,114 @@ def test_entries_report_the_effective_landing_platform(auth_client, db_session):
 
     assert rows["a"]["platformName"] == "Android"
     assert rows["b"]["platformName"] == "PC (Microsoft Windows)"
+
+
+# --- dual listings: one game, one entry per platform -----------------------------------
+
+
+def _dual_listing(db_session, name="112 Operator"):
+    """A game with its PC and Android Epic entries, like 112 Operator: the PC
+    entry carries no stored platform (its tags say Windows, so the picked/default
+    platform governs), the Android entry carries the Android row."""
+    game = _game(db_session, name, igdb_id=1)
+    android = epic_service.resolve_tag_platform(db_session, ["Android"])
+    pc_entry = _entry(db_session, "item-pc", game)
+    android_entry = _entry(db_session, "item-android", game, android)
+    return game, pc_entry, android_entry
+
+
+def _statuses(db_session):
+    return {w.entry.epic_catalog_item_id: w.status for w in epic_service.list_entries(db_session)}
+
+
+def _copy_platform_slugs(db_session, game_id):
+    return sorted(
+        db_session.get(Platform, item.platform_id).slug
+        for item in db_session.query(LibraryItem).filter_by(game_id=game_id).all()
+    )
+
+
+def test_link_custom_game_links_a_second_entry_to_the_same_game(db_session):
+    game = _game(db_session, "Custom", igdb_id=1)
+    _entry(db_session, "item-a", game)
+    _entry(db_session, "item-b", None)
+
+    epic_service.link_custom_game(db_session, "item-b", game.id)
+
+    assert db_session.query(EpicLibraryEntry).filter_by(game_id=game.id).count() == 2
+
+
+def test_sync_creates_one_copy_per_platform_for_dual_listings(db_session, test_user):
+    game, _, _ = _dual_listing(db_session)
+
+    epic_service.sync_entries(db_session, ["item-pc"])
+
+    [item] = db_session.query(LibraryItem).all()
+    assert item.status == LibraryStatus.OWNED
+    assert item.format == MediaFormat.DIGITAL
+    assert item.digital_storefront == "Epic Games Store"
+    assert _copy_platform_slugs(db_session, game.id) == ["win"]
+    # The PC entry is done; the Android entry still needs its own copy — a PC
+    # copy does not satisfy it.
+    assert _statuses(db_session) == {
+        "item-pc": epic_service.EpicEntryStatus.UP_TO_DATE,
+        "item-android": epic_service.EpicEntryStatus.NEW,
+    }
+
+    epic_service.sync_entries(db_session, ["item-android"])
+
+    items = db_session.query(LibraryItem).all()
+    assert len(items) == 2
+    assert _copy_platform_slugs(db_session, game.id) == ["android", "win"]
+    assert all(
+        item.status == LibraryStatus.OWNED
+        and item.format == MediaFormat.DIGITAL
+        and item.digital_storefront == "Epic Games Store"
+        for item in items
+    )
+    assert _statuses(db_session) == {
+        "item-pc": epic_service.EpicEntryStatus.UP_TO_DATE,
+        "item-android": epic_service.EpicEntryStatus.UP_TO_DATE,
+    }
+
+
+def test_resyncing_dual_listings_is_idempotent(db_session, test_user):
+    game, _, _ = _dual_listing(db_session)
+
+    epic_service.sync_entries(db_session, ["item-pc", "item-android"])
+    assert db_session.query(LibraryItem).count() == 2
+
+    epic_service.sync_entries(db_session, ["item-pc", "item-android"])
+
+    assert db_session.query(LibraryItem).count() == 2
+    assert _copy_platform_slugs(db_session, game.id) == ["android", "win"]
+
+
+def test_a_repointed_copy_is_left_alone_and_its_platform_copy_is_recreated(db_session, test_user):
+    # Chosen behaviour: Epic sync never moves or deletes copies. A copy the user
+    # repointed away from its entry's platform belongs to no entry, so the next
+    # sync recreates the entry's own platform copy — and the repointed copy is
+    # left exactly where the user put it. Re-syncing after that is a no-op.
+    game, pc_entry, android_entry = _dual_listing(db_session)
+    epic_service.sync_entries(db_session, ["item-pc", "item-android"])
+    assert db_session.query(LibraryItem).count() == 2
+
+    pc = platform_repository.get_or_create_by_igdb(
+        db_session, igdb_id=6, name="PC (Microsoft Windows)", slug="win", abbreviation="PC"
+    )
+    [pc_item] = db_session.query(LibraryItem).filter_by(game_id=game.id, platform_id=pc.id).all()
+    pc_item.platform_id = android_entry.platform_id
+    db_session.commit()
+
+    assert _statuses(db_session) == {
+        "item-pc": epic_service.EpicEntryStatus.NEW,
+        "item-android": epic_service.EpicEntryStatus.UP_TO_DATE,
+    }
+
+    epic_service.sync_entries(db_session, ["item-pc", "item-android"])
+
+    assert db_session.query(LibraryItem).filter_by(game_id=game.id).count() == 3
+    assert _copy_platform_slugs(db_session, game.id) == ["android", "android", "win"]
+
+    epic_service.sync_entries(db_session, ["item-pc", "item-android"])
+    assert db_session.query(LibraryItem).filter_by(game_id=game.id).count() == 3

@@ -250,6 +250,9 @@ def test_a_mobile_pick_never_repoints_an_already_synced_copy(db_session, test_us
 
     epic_service.sync_entries(db_session, ["item-1"])
 
-    assert db_session.query(LibraryItem).count() == 1
-    [item] = db_session.query(LibraryItem).all()
-    assert item.platform_id == pc.id
+    # The PC copy keeps its platform — sync never repoints — and the entry
+    # creates its own copy on the picked mobile platform instead of claiming it.
+    items = db_session.query(LibraryItem).order_by(LibraryItem.id).all()
+    assert len(items) == 2
+    assert items[0].platform_id == pc.id
+    assert items[1].platform_id == deck.id

@@ -106,12 +106,6 @@ async def _cache_and_match(
     done = total - len(to_match)
     report_progress(done, total)
 
-    # Game ids already linked by some Epic entry — the name fallback must never point a
-    # second entry at one of them (see sync_manual_match.find_unique_manual_game).
-    epic_linked_game_ids = {
-        entry.game_id for entry in epic_repository.list_all_entries(db) if entry.game_id is not None
-    }
-
     # The IGDB lookups for all batches run at once — the IGDB client spaces
     # request starts 0.25s apart itself, so the 4/s tier still holds while
     # responses overlap — and the results are applied in batch order, so
@@ -151,18 +145,14 @@ async def _cache_and_match(
                 # a failure here is never an import failure — the entry just stays
                 # unmatched. Only entries that are still unlinked are in to_match,
                 # so an existing link (relink, custom-game link) is never touched.
+                # Several Epic entries may point at the same manual game (the PC
+                # and Android listings of one title), so — unlike the other stores —
+                # no already-linked game is excluded here.
                 try:
-                    manual = find_unique_manual_game(
-                        db, game.name, exclude_game_ids=epic_linked_game_ids
-                    )
+                    manual = find_unique_manual_game(db, game.name)
                     if manual is not None:
                         entry = epic_repository.get_entry(db, game.catalog_item_id)
-                        claimed = epic_repository.get_entry_by_game_id(db, manual.id)
-                        if (
-                            entry is not None
-                            and entry.game_id is None
-                            and (claimed is None or claimed.epic_catalog_item_id == game.catalog_item_id)
-                        ):
+                        if entry is not None and entry.game_id is None:
                             epic_repository.set_game_id(db, entry, manual.id)
                             db.commit()
                 except Exception:  # noqa: BLE001 - see comment above
