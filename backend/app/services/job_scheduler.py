@@ -8,7 +8,7 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy.orm import Session
 
 from app.repositories import job_schedule_repository
-from app.services import job_registry
+from app.services import job_registry, job_run_log_service
 from app.services.exceptions import ConflictError
 
 logger = logging.getLogger(__name__)
@@ -20,6 +20,8 @@ _scheduler = BackgroundScheduler()
 
 
 def start(db: Session, session_factory: Callable[[], Session]) -> None:
+    # A row still "running" belongs to a run the previous process died during.
+    job_run_log_service.close_interrupted(db)
     for schedule in job_schedule_repository.list_all(db):
         if schedule.enabled and schedule.cron_expression:
             _add_job(schedule.job_id, schedule.cron_expression, session_factory, schedule.timezone)
@@ -60,7 +62,7 @@ def _add_job(
 
 def _fire(job_id: str, session_factory: Callable[[], Session]) -> None:
     try:
-        job_registry.trigger_run(job_id, session_factory)
+        job_registry.trigger_run(job_id, session_factory, job_run_log_service.TRIGGER_SCHEDULED)
     except ConflictError:
         # A scheduled tick landing while "Run now" (or a still-running previous tick) is in
         # flight should skip quietly, not crash the scheduler thread.

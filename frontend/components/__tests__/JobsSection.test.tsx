@@ -13,6 +13,9 @@ vi.mock("../../hooks/useJobs", () => ({
   useRunJob: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useAcknowledgeJobStatus: () => ({ mutateAsync: vi.fn() }),
   useUpdateJobSchedule: () => ({ mutateAsync: updateScheduleSpy, isPending: false }),
+  useJobLogs: () => ({ data: [], isLoading: false, isError: false }),
+  useJobLog: () => ({ data: undefined, isLoading: false, isError: false }),
+  useClearJobLogs: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 function idleJob(id: string): JobSummary {

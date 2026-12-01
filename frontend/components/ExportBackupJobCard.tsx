@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -27,6 +28,7 @@ import {
 } from "../hooks/useExportJob";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import JobLastRunLine from "./JobLastRunLine";
+import JobLogsDialog from "./JobLogsDialog";
 import JobScheduleControls from "./JobScheduleControls";
 
 const STATUS_CHIP_COLOR: Record<JobRunStatus, ChipProps["color"]> = {
@@ -59,6 +61,7 @@ const ExportBackupJobCard = ({ job }: { job: JobSummary }) => {
   const [includeFiles, setIncludeFiles] = useState(false);
   const [touched, setTouched] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [logsOpen, setLogsOpen] = useState(false);
 
   useEffect(() => {
     if (!touched && config) {
@@ -252,6 +255,14 @@ const ExportBackupJobCard = ({ job }: { job: JobSummary }) => {
           <Button
             variant="outlined"
             size="small"
+            startIcon={<ReceiptLongIcon />}
+            onClick={() => setLogsOpen(true)}
+          >
+            {t("settings.jobs.logs.open")}
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
             startIcon={<PlayArrowIcon />}
             disabled={isRunning}
             onClick={handleRun}
@@ -259,6 +270,12 @@ const ExportBackupJobCard = ({ job }: { job: JobSummary }) => {
             {t("settings.jobs.runNow")}
           </Button>
         </Box>
+        <JobLogsDialog
+          jobId={job.id}
+          jobName={t("settings.jobs.jobs.exportBackup.name")}
+          open={logsOpen}
+          onClose={() => setLogsOpen(false)}
+        />
         {testResult && (
           <Alert severity={testResult.ok ? "success" : "error"}>
             {testResult.message}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -25,6 +26,7 @@ import { gameIdentifier } from "../utils/identifiers";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import ExportBackupJobCard from "./ExportBackupJobCard";
 import JobLastRunLine from "./JobLastRunLine";
+import JobLogsDialog from "./JobLogsDialog";
 import JobScheduleControls from "./JobScheduleControls";
 
 // Registering a future job means adding one entry here — job ids on their own aren't good
@@ -123,6 +125,8 @@ export function JobCard({ job }: { job: JobSummary }) {
 
   const displayKeys = JOB_DISPLAY_KEYS[job.id];
   const [showFailures, setShowFailures] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const jobName = displayKeys ? t(displayKeys.nameKey) : job.id;
 
   const isRunning = job.run.status === "running";
   const result = isResyncJobResult(job.run.result) ? job.run.result : null;
@@ -170,16 +174,26 @@ export function JobCard({ job }: { job: JobSummary }) {
         </Typography>
       )}
 
-      <Button
-        variant="outlined"
-        size="small"
-        startIcon={<PlayArrowIcon />}
-        sx={{ mt: 1.5 }}
-        disabled={isRunning}
-        onClick={handleRun}
-      >
-        {t("settings.jobs.runNow")}
-      </Button>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1.5, flexWrap: "wrap" }}>
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<ReceiptLongIcon />}
+          onClick={() => setLogsOpen(true)}
+        >
+          {t("settings.jobs.logs.open")}
+        </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<PlayArrowIcon />}
+          disabled={isRunning}
+          onClick={handleRun}
+        >
+          {t("settings.jobs.runNow")}
+        </Button>
+      </Stack>
+      <JobLogsDialog jobId={job.id} jobName={jobName} open={logsOpen} onClose={() => setLogsOpen(false)} />
 
       {isRunning && (
         <Box sx={{ mt: 1.5 }}>
