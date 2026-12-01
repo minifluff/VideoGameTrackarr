@@ -1,3 +1,5 @@
+import logging
+
 import httpx
 import pytest
 import respx
@@ -208,3 +210,47 @@ async def test_a_rejected_library_call_is_an_auth_error():
     async with EpicClient(refresh_token="refresh-1") as client:
         with pytest.raises(EpicAuthError):
             await client.get_owned_games()
+
+
+@respx.mock
+async def test_owned_games_logs_dropped_items_for_diagnosis(caplog):
+    # TEMPORARY DIAGNOSTIC (112 Operator missing from the import, Nov 30):
+    # the import logs every catalog item the base-game filter drops, plus a
+    # per-run summary, so a missing title can be traced to the filter vs the
+    # library/catalog fetch.
+    caplog.set_level(logging.INFO, logger="app.services.epic_client")
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {"namespace": "ns1", "catalogItemId": "game"},
+                    {"namespace": "ns1", "catalogItemId": "dlc"},
+                    {"namespace": "ns1", "catalogItemId": "tool"},
+                    {"namespace": "ns1", "catalogItemId": "ghost"},
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "game": {"title": "Kept Game", "categories": [{"path": "games"}]},
+                "dlc": {"title": "Kept DLC", "categories": [{"path": "games"}], "mainGameItem": {"id": "game"}},
+                "tool": {"title": "Some Tool", "categories": [{"path": "software"}]},
+            },
+        )
+    )
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert [game.catalog_item_id for game in games] == ["game"]
+    assert "EPIC-DIAG skipped catalog item dlc: title='Kept DLC'" in caplog.text
+    assert "mainGameItem=True" in caplog.text
+    assert "EPIC-DIAG skipped catalog item tool: title='Some Tool'" in caplog.text
+    assert "categories=['software']" in caplog.text
+    assert "EPIC-DIAG import saw 4 library records (0 skipped), 3 catalog items, 1 base games" in caplog.text
+    assert "requested ids missing from catalog: ['ghost']" in caplog.text

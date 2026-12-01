@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import time
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, urlparse
@@ -8,6 +9,8 @@ import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.services.exceptions import ConflictError
+
+logger = logging.getLogger(__name__)
 
 # Epic has no public API for a player's own library, so this signs in the way the open-source
 # Epic launchers do (Legendary, Heroic): with the Epic Games launcher's own OAuth client, whose
@@ -194,13 +197,17 @@ class EpicClient:
                 break
 
         by_namespace: dict[str, dict[str, str | None]] = {}
+        records_skipped = 0
         for record in records:
             namespace, item_id = record.get("namespace"), record.get("catalogItemId")
             if not namespace or not item_id or namespace == _UNREAL_NAMESPACE:
+                records_skipped += 1
                 continue
             by_namespace.setdefault(namespace, {})[str(item_id)] = record.get("productId")
 
         games: list[EpicOwnedGame] = []
+        catalog_seen = 0
+        catalog_missing: list[str] = []
         for index, (namespace, items) in enumerate(by_namespace.items()):
             item_ids = list(items)
             for start in range(0, len(item_ids), _CATALOG_BATCH_SIZE):
@@ -216,6 +223,8 @@ class EpicClient:
                         "locale": "en",
                     },
                 )
+                catalog_seen += len(catalog)
+                catalog_missing += [item_id for item_id in batch if item_id not in catalog]
                 for item_id, item in catalog.items():
                     if _is_base_game(item):
                         games.append(
@@ -228,6 +237,30 @@ class EpicClient:
                                 platform_tags=_platform_tags(item),
                             )
                         )
+                    else:
+                        # TEMPORARY DIAGNOSTIC (112 Operator missing from the import,
+                        # Nov 30): log every catalog item the base-game filter drops, so
+                        # a missing title can be traced to this filter vs the
+                        # library/catalog fetch. Remove once diagnosed.
+                        logger.info(
+                            "EPIC-DIAG skipped catalog item %s: title=%r categories=%s mainGameItem=%s",
+                            item_id,
+                            item.get("title"),
+                            [c.get("path") for c in item.get("categories") or [] if isinstance(c, dict)],
+                            bool(item.get("mainGameItem")),
+                        )
+        # TEMPORARY DIAGNOSTIC (see above): per-run counts, so a title absent from
+        # both the kept games and the skipped lines points at the library records
+        # or the catalog fetch instead of the filter.
+        logger.info(
+            "EPIC-DIAG import saw %d library records (%d skipped), %d catalog items, %d base games; "
+            "requested ids missing from catalog: %s",
+            len(records),
+            records_skipped,
+            catalog_seen,
+            len(games),
+            catalog_missing[:20],
+        )
         return games
 
 
