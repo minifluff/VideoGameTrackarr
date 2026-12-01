@@ -2,8 +2,10 @@ import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Collapse from "@mui/material/Collapse";
+import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
+import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import type { MatchAllFilters } from "../api/games";
@@ -34,6 +36,7 @@ import GameCard from "./GameCard";
 import GameListToolbar, { TIME_TO_BEAT_OPTIONS, type OwnershipStatus, type TimeToBeatRange } from "./GameListToolbar";
 import VirtualGameGrid from "./VirtualGameGrid";
 import { usePruneStaleIds, useSessionState } from "../hooks/useSessionState";
+import { useLocalPreference } from "../hooks/useLocalPreference";
 import { useScrollCollapse } from "../hooks/useScrollCollapse";
 import { useAppearance } from "../theme/AppearanceProvider";
 
@@ -145,9 +148,11 @@ const CatalogBrowseGrid = ({
   const [cardSize, setCardSize] = useSessionState(`${stateKey}.cardSize`, globalCardSize);
   // Off by default on Collection/Series pages: the "what's missing" discoveries a
   // Resync (see CatalogResyncButton) catalogues are hidden until the switch is turned
-  // on. (Platform pages don't render the switch at all — every game there is already
-  // one of your copies — so this default only ever affects Collection/Series pages.)
-  const [showMissing, setShowMissing] = useSessionState(`${stateKey}.showMissing`, false);
+  // on, and the choice sticks across visits (one shared preference for every
+  // Collection/Series page, same as the toolbar's switch — both drive this value).
+  // Platform pages don't render the switch at all — every game there is already one
+  // of your copies.
+  const [showMissing, setShowMissing] = useLocalPreference("catalogBrowse.showMissing", false);
   const [includeAddons, setIncludeAddons] = useSessionState(`${stateKey}.includeAddons`, false);
   // "Show Hidden" starts off on every visit — the choice does not stick
   // across visits.
@@ -365,7 +370,21 @@ const CatalogBrowseGrid = ({
               ) : null}
             </Box>
             {slug && resyncKind && resyncLabel ? (
-              <CatalogResyncButton kind={resyncKind} slug={slug} label={resyncLabel} />
+              <Stack spacing={1} sx={{ alignItems: "flex-end" }}>
+                <CatalogResyncButton kind={resyncKind} slug={slug} label={resyncLabel} />
+                {!isPlatform ? (
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={showMissing}
+                        onChange={(event) => setShowMissing(event.target.checked)}
+                      />
+                    }
+                    label={t("catalog.browseGrid.showMissingLabel")}
+                    labelPlacement="start"
+                  />
+                ) : null}
+              </Stack>
             ) : null}
           </Box>
         </Collapse>

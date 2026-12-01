@@ -2022,6 +2022,7 @@
       "emptyMessage": "Aucun jeu connu localement dans cette {{kind}} pour l'instant.",
       "minGamesLabel": "{{count}}+ Games",
       "includeAddonsLabel": "Inclure les extensions",
+      "showMissingLabel": "Show missing",
       "gamesSectionTitle": "Jeux",
       "addonsSectionTitle": "Extensions"
     },

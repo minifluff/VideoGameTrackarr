@@ -2022,6 +2022,7 @@
       "emptyMessage": "Aún no hay juegos conocidos localmente en esta {{kind}}.",
       "minGamesLabel": "{{count}}+ Games",
       "includeAddonsLabel": "Incluir complementos",
+      "showMissingLabel": "Show missing",
       "gamesSectionTitle": "Juegos",
       "addonsSectionTitle": "Complementos"
     },
