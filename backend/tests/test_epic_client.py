@@ -1,5 +1,3 @@
-import logging
-
 import httpx
 import pytest
 import respx
@@ -213,49 +211,151 @@ async def test_a_rejected_library_call_is_an_auth_error():
 
 
 @respx.mock
-async def test_owned_games_logs_dropped_items_for_diagnosis(caplog):
-    # TEMPORARY DIAGNOSTIC (112 Operator missing from the import, Nov 30):
-    # the import logs every catalog item the base-game filter drops, plus a
-    # per-run summary, so a missing title can be traced to the filter vs the
-    # library/catalog fetch.
-    caplog.set_level(logging.INFO, logger="app.services.epic_client")
+async def test_owned_games_surface_catalog_missing_records_by_sandbox_name():
+    # The catalog bulk lookup returns nothing for whole games at once (base game
+    # and all its DLCs together): those records surface from their own library
+    # data, titled by sandboxName and tagged from their platform list, with no
+    # cover. A PC record and an Android record for the same game stay two rows.
     respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
     respx.get(EPIC_LIBRARY_URL).mock(
         return_value=httpx.Response(
             200,
             json={
                 "records": [
-                    {"namespace": "ns1", "catalogItemId": "game"},
-                    {"namespace": "ns1", "catalogItemId": "dlc"},
-                    {"namespace": "ns1", "catalogItemId": "tool"},
-                    {"namespace": "ns1", "catalogItemId": "ghost"},
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "ghost-pc",
+                        "productId": "prod-ghost",
+                        "appName": "1fe19232c0f7476a8e99fd8752e800c2",
+                        "platform": ["Windows", "Mac"],
+                        "sandboxName": "Mutazione",
+                        "recordType": "APPLICATION",
+                        "dependencies": [],
+                    },
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "ghost-android",
+                        "productId": "prod-ghost",
+                        "appName": "1ff90e24a1184cdc85db9a07cc18f1aa",
+                        "platform": ["Android"],
+                        "sandboxName": "Mutazione",
+                        "recordType": "APPLICATION",
+                        "dependencies": [],
+                    },
+                    # "Win32" is the same Windows release as "Windows".
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "ghost-win32",
+                        "productId": "prod-win32",
+                        "appName": "hash-win32",
+                        "platform": ["Win32", "Windows"],
+                        "sandboxName": "Figment",
+                        "recordType": "APPLICATION",
+                        "dependencies": [],
+                    },
                 ]
             },
         )
     )
-    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "game": {"title": "Kept Game", "categories": [{"path": "games"}]},
-                "dlc": {"title": "Kept DLC", "categories": [{"path": "games"}], "mainGameItem": {"id": "game"}},
-                "tool": {"title": "Some Tool", "categories": [{"path": "software"}]},
-            },
-        )
-    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
 
     async with EpicClient(refresh_token="refresh-1") as client:
         games = await client.get_owned_games()
 
-    assert [game.catalog_item_id for game in games] == ["game"]
-    assert "EPIC-DIAG skipped catalog item dlc: title='Kept DLC'" in caplog.text
-    assert "mainGameItem=True" in caplog.text
-    assert "EPIC-DIAG skipped catalog item tool: title='Some Tool'" in caplog.text
-    assert "categories=['software']" in caplog.text
-    assert (
-        'EPIC-DIAG catalog missing {"catalogItemId": "ghost", "namespace": "ns1"}' in caplog.text
+    assert [
+        (game.catalog_item_id, game.namespace, game.product_id, game.name, game.cover_url, game.platform_tags)
+        for game in games
+    ] == [
+        ("ghost-pc", "ns1", "prod-ghost", "Mutazione", None, ["Mac", "Windows"]),
+        ("ghost-android", "ns1", "prod-ghost", "Mutazione", None, ["Android"]),
+        ("ghost-win32", "ns1", "prod-win32", "Figment", None, ["Windows"]),
+    ]
+
+
+@respx.mock
+async def test_owned_games_collapse_missing_records_for_one_game_to_a_single_row():
+    # A base game and its DLCs share a sandboxName and platform set, so they
+    # become one row — the record with the shortest appName wins, which picks
+    # the base game ("Kinglet") over its DLCs.
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": item_id,
+                        "productId": "prod-civ",
+                        "appName": app_name,
+                        "platform": ["Windows"],
+                        "sandboxName": "Sid Meier's Civilization VI",
+                        "recordType": "APPLICATION",
+                        "dependencies": [],
+                    }
+                    for item_id, app_name in (
+                        ("civ-gathering-storm", "KingletGatheringStorm"),
+                        ("civ-base", "Kinglet"),
+                        ("civ-aztec", "KingletAztec"),
+                    )
+                ]
+            },
+        )
     )
-    assert (
-        "EPIC-DIAG import saw 4 library records (0 skipped), 3 catalog items, 1 base games; "
-        "1 requested ids missing from catalog" in caplog.text
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert len(games) == 1
+    assert (games[0].catalog_item_id, games[0].name, games[0].product_id, games[0].platform_tags) == (
+        "civ-base",
+        "Sid Meier's Civilization VI",
+        "prod-civ",
+        ["Windows"],
     )
+
+
+@respx.mock
+async def test_owned_games_skip_catalog_missing_records_without_a_title():
+    # The generic "Live" sandbox and records with no sandboxName carry no game
+    # title, so they never become rows.
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "live-1",
+                        "appName": "hash-live",
+                        "platform": ["Windows"],
+                        "sandboxName": "Live",
+                        "recordType": "APPLICATION",
+                    },
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "blank-1",
+                        "appName": "hash-blank",
+                        "platform": ["Windows"],
+                        "sandboxName": "  ",
+                        "recordType": "APPLICATION",
+                    },
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "untitled-1",
+                        "appName": "hash-untitled",
+                        "platform": ["Windows"],
+                        "recordType": "APPLICATION",
+                    },
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(return_value=httpx.Response(200, json={}))
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert games == []

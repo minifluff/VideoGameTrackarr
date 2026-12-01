@@ -1,6 +1,5 @@
 import asyncio
 import json
-import logging
 import time
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, urlparse
@@ -9,8 +8,6 @@ import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.services.exceptions import ConflictError
-
-logger = logging.getLogger(__name__)
 
 # Epic has no public API for a player's own library, so this signs in the way the open-source
 # Epic launchers do (Legendary, Heroic): with the Epic Games launcher's own OAuth client, whose
@@ -185,7 +182,13 @@ class EpicClient:
     async def get_owned_games(self) -> list[EpicOwnedGame]:
         """Every game in the account: the library's records, then the catalog for their names,
         box art and kind. DLC and other add-ons (items with a main game), Unreal Engine assets
-        and anything not in the catalog's games category are left out."""
+        and anything not in the catalog's games category are left out.
+
+        The catalog bulk lookup silently omits whole games at once (base game and all its
+        DLCs together — Fallout: New Vegas, Civilization VI, 112 Operator and others):
+        those records are surfaced from their own library data instead, titled by their
+        sandboxName and grouped so one game's records collapse to one row per platform
+        set (see _games_from_missing_records)."""
         records: list[dict] = []
         cursor: str | None = None
         while True:
@@ -197,17 +200,14 @@ class EpicClient:
                 break
 
         by_namespace: dict[str, dict[str, dict]] = {}
-        records_skipped = 0
         for record in records:
             namespace, item_id = record.get("namespace"), record.get("catalogItemId")
             if not namespace or not item_id or namespace == _UNREAL_NAMESPACE:
-                records_skipped += 1
                 continue
             by_namespace.setdefault(namespace, {})[str(item_id)] = record
 
         games: list[EpicOwnedGame] = []
-        catalog_seen = 0
-        catalog_missing = 0
+        missing_records: list[dict] = []
         for index, (namespace, items) in enumerate(by_namespace.items()):
             item_ids = list(items)
             for start in range(0, len(item_ids), _CATALOG_BATCH_SIZE):
@@ -223,21 +223,9 @@ class EpicClient:
                         "locale": "en",
                     },
                 )
-                catalog_seen += len(catalog)
                 for item_id in batch:
                     if item_id not in catalog:
-                        # TEMPORARY DIAGNOSTIC (112 Operator missing from the import,
-                        # Nov 30): the first runs showed 210 requested ids missing from
-                        # the catalog (mostly DLCs/tools plus 43 Android items), and the
-                        # per-field logs could not name 112's records, so log each
-                        # missing library record whole (namespace, sandbox, dependencies
-                        # and all) to find what sets the missing items apart. Remove
-                        # once diagnosed.
-                        logger.info(
-                            "EPIC-DIAG catalog missing %s",
-                            json.dumps(items[item_id], sort_keys=True, default=str),
-                        )
-                        catalog_missing += 1
+                        missing_records.append(items[item_id])
                 for item_id, item in catalog.items():
                     if _is_base_game(item):
                         games.append(
@@ -250,31 +238,75 @@ class EpicClient:
                                 platform_tags=_platform_tags(item),
                             )
                         )
-                    else:
-                        # TEMPORARY DIAGNOSTIC (112 Operator missing from the import,
-                        # Nov 30): log every catalog item the base-game filter drops, so
-                        # a missing title can be traced to this filter vs the
-                        # library/catalog fetch. Remove once diagnosed.
-                        logger.info(
-                            "EPIC-DIAG skipped catalog item %s: title=%r categories=%s mainGameItem=%s",
-                            item_id,
-                            item.get("title"),
-                            [c.get("path") for c in item.get("categories") or [] if isinstance(c, dict)],
-                            bool(item.get("mainGameItem")),
-                        )
-        # TEMPORARY DIAGNOSTIC (see above): per-run counts, so a title absent from
-        # both the kept games and the skipped lines points at the library records
-        # or the catalog fetch instead of the filter.
-        logger.info(
-            "EPIC-DIAG import saw %d library records (%d skipped), %d catalog items, %d base games; "
-            "%d requested ids missing from catalog",
-            len(records),
-            records_skipped,
-            catalog_seen,
-            len(games),
-            catalog_missing,
-        )
+        games.extend(_games_from_missing_records(missing_records))
         return games
+
+
+# The sandbox name Epic files untitled library records under: it carries no game
+# title, so records under it can never become a row.
+_MISSING_SANDBOX_SKIP_NAMES = frozenset({"Live"})
+# The library record's platform values are not the catalog's platformTag values:
+# "Win32" is the same Windows release.
+_RECORD_PLATFORM_ALIASES = {"win32": "Windows"}
+
+
+def _record_platform_tags(record: dict) -> list[str]:
+    """The library record's own platform list, normalized the way the catalog's
+    releaseInfo tags are: aliases resolved, blanks and non-strings dropped,
+    duplicates removed, sorted so the same platforms always group together."""
+    platforms = record.get("platform")
+    if isinstance(platforms, str):
+        platforms = [platforms]
+    if not isinstance(platforms, list):
+        return []
+    tags: list[str] = []
+    for platform in platforms:
+        if not isinstance(platform, str) or not platform.strip():
+            continue
+        tag = _RECORD_PLATFORM_ALIASES.get(platform.strip().lower(), platform.strip())
+        if tag not in tags:
+            tags.append(tag)
+    return sorted(tags)
+
+
+def _games_from_missing_records(records: list[dict]) -> list[EpicOwnedGame]:
+    """Games for the library records the catalog bulk lookup returned nothing for.
+
+    Each record is titled by its sandboxName (the game's title — the catalog never
+    supplies one for these) and tagged from its own platform list, with no cover.
+    Records for one game collapse to a single row per platform set, so a base game
+    and its DLCs become one row: within a group the record with the shortest
+    appName wins, ties broken by the lexicographically smallest appName, which
+    picks the base game's record (e.g. "Kinglet" over "KingletGatheringStorm").
+    Records with no usable title are skipped. The games flow through the normal
+    import path unchanged — IGDB title matching and platform resolution read
+    name/platform_tags exactly as they do for catalog games."""
+    groups: dict[tuple[str, tuple[str, ...]], dict] = {}
+    for record in records:
+        name = record.get("sandboxName")
+        if not isinstance(name, str) or not name.strip() or name.strip() in _MISSING_SANDBOX_SKIP_NAMES:
+            continue
+        name = name.strip()
+        key = (name, tuple(_record_platform_tags(record)))
+        app_name = str(record.get("appName") or "")
+        current = groups.get(key)
+        if current is None:
+            groups[key] = record
+            continue
+        current_app_name = str(current.get("appName") or "")
+        if (len(app_name), app_name) < (len(current_app_name), current_app_name):
+            groups[key] = record
+    return [
+        EpicOwnedGame(
+            catalog_item_id=str(record["catalogItemId"]),
+            namespace=str(record["namespace"]),
+            product_id=_str_or_none(record.get("productId")),
+            name=name,
+            cover_url=None,
+            platform_tags=list(tags),
+        )
+        for (name, tags), record in groups.items()
+    ]
 
 
 async def _token_request(client: httpx.AsyncClient, data: dict[str, str], rejected: str) -> EpicTokens:
