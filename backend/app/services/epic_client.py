@@ -242,11 +242,15 @@ class EpicClient:
                             None,
                         )
                         logger.info(
-                            "EPIC-DIAG catalog missing id=%s productId=%s recordKeys=%s title=%r",
+                            "EPIC-DIAG catalog missing id=%s productId=%s recordKeys=%s title=%r "
+                            "appName=%r platform=%r recordType=%r",
                             item_id,
                             record.get("productId"),
                             sorted(record.keys()),
                             title,
+                            record.get("appName"),
+                            record.get("platform"),
+                            record.get("recordType"),
                         )
                 for item_id, item in catalog.items():
                     if _is_base_game(item):
