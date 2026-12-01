@@ -227,31 +227,17 @@ class EpicClient:
                 for item_id in batch:
                     if item_id not in catalog:
                         # TEMPORARY DIAGNOSTIC (112 Operator missing from the import,
-                        # Nov 30): the first run showed 933 records but only 669
-                        # catalog items, so the loss is here, not in the filter.
-                        # Log every missing id with its library record, so a missing
-                        # title can be identified from the record itself.
-                        catalog_missing += 1
-                        record = items[item_id]
-                        title = next(
-                            (
-                                record.get(key)
-                                for key in ("title", "productName", "name")
-                                if isinstance(record.get(key), str)
-                            ),
-                            None,
-                        )
+                        # Nov 30): the first runs showed 210 requested ids missing from
+                        # the catalog (mostly DLCs/tools plus 43 Android items), and the
+                        # per-field logs could not name 112's records, so log each
+                        # missing library record whole (namespace, sandbox, dependencies
+                        # and all) to find what sets the missing items apart. Remove
+                        # once diagnosed.
                         logger.info(
-                            "EPIC-DIAG catalog missing id=%s productId=%s recordKeys=%s title=%r "
-                            "appName=%r platform=%r recordType=%r",
-                            item_id,
-                            record.get("productId"),
-                            sorted(record.keys()),
-                            title,
-                            record.get("appName"),
-                            record.get("platform"),
-                            record.get("recordType"),
+                            "EPIC-DIAG catalog missing %s",
+                            json.dumps(items[item_id], sort_keys=True, default=str),
                         )
+                        catalog_missing += 1
                 for item_id, item in catalog.items():
                     if _is_base_game(item):
                         games.append(
