@@ -252,5 +252,11 @@ async def test_owned_games_logs_dropped_items_for_diagnosis(caplog):
     assert "mainGameItem=True" in caplog.text
     assert "EPIC-DIAG skipped catalog item tool: title='Some Tool'" in caplog.text
     assert "categories=['software']" in caplog.text
-    assert "EPIC-DIAG import saw 4 library records (0 skipped), 3 catalog items, 1 base games" in caplog.text
-    assert "requested ids missing from catalog: ['ghost']" in caplog.text
+    assert (
+        "EPIC-DIAG catalog missing id=ghost productId=None "
+        "recordKeys=['catalogItemId', 'namespace'] title=None" in caplog.text
+    )
+    assert (
+        "EPIC-DIAG import saw 4 library records (0 skipped), 3 catalog items, 1 base games; "
+        "1 requested ids missing from catalog" in caplog.text
+    )

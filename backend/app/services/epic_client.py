@@ -196,18 +196,18 @@ class EpicClient:
             if not cursor:
                 break
 
-        by_namespace: dict[str, dict[str, str | None]] = {}
+        by_namespace: dict[str, dict[str, dict]] = {}
         records_skipped = 0
         for record in records:
             namespace, item_id = record.get("namespace"), record.get("catalogItemId")
             if not namespace or not item_id or namespace == _UNREAL_NAMESPACE:
                 records_skipped += 1
                 continue
-            by_namespace.setdefault(namespace, {})[str(item_id)] = record.get("productId")
+            by_namespace.setdefault(namespace, {})[str(item_id)] = record
 
         games: list[EpicOwnedGame] = []
         catalog_seen = 0
-        catalog_missing: list[str] = []
+        catalog_missing = 0
         for index, (namespace, items) in enumerate(by_namespace.items()):
             item_ids = list(items)
             for start in range(0, len(item_ids), _CATALOG_BATCH_SIZE):
@@ -224,14 +224,37 @@ class EpicClient:
                     },
                 )
                 catalog_seen += len(catalog)
-                catalog_missing += [item_id for item_id in batch if item_id not in catalog]
+                for item_id in batch:
+                    if item_id not in catalog:
+                        # TEMPORARY DIAGNOSTIC (112 Operator missing from the import,
+                        # Nov 30): the first run showed 933 records but only 669
+                        # catalog items, so the loss is here, not in the filter.
+                        # Log every missing id with its library record, so a missing
+                        # title can be identified from the record itself.
+                        catalog_missing += 1
+                        record = items[item_id]
+                        title = next(
+                            (
+                                record.get(key)
+                                for key in ("title", "productName", "name")
+                                if isinstance(record.get(key), str)
+                            ),
+                            None,
+                        )
+                        logger.info(
+                            "EPIC-DIAG catalog missing id=%s productId=%s recordKeys=%s title=%r",
+                            item_id,
+                            record.get("productId"),
+                            sorted(record.keys()),
+                            title,
+                        )
                 for item_id, item in catalog.items():
                     if _is_base_game(item):
                         games.append(
                             EpicOwnedGame(
                                 catalog_item_id=item_id,
                                 namespace=namespace,
-                                product_id=_str_or_none(items.get(item_id)),
+                                product_id=_str_or_none(items[item_id].get("productId")),
                                 name=str(item.get("title") or item_id),
                                 cover_url=_cover_url(item),
                                 platform_tags=_platform_tags(item),
@@ -254,12 +277,12 @@ class EpicClient:
         # or the catalog fetch instead of the filter.
         logger.info(
             "EPIC-DIAG import saw %d library records (%d skipped), %d catalog items, %d base games; "
-            "requested ids missing from catalog: %s",
+            "%d requested ids missing from catalog",
             len(records),
             records_skipped,
             catalog_seen,
             len(games),
-            catalog_missing[:20],
+            catalog_missing,
         )
         return games
 
