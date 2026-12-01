@@ -188,15 +188,30 @@ export interface VisibleShelvesOptions {
   sortField: ShelfSortField;
   sortDirection: ShelfSortDirection;
   mixed: boolean;
+  random?: boolean;
+  randomSeed?: number;
 }
 
 // Search + filters + sort + grouping as one pure step, so the shelf math
 // stays testable without rendering: grouped shelves keep their platform
 // order (reversed for a platform-desc sort); "mixed" merges every visible
-// case into a single ungrouped run.
+// case into a single ungrouped run. "random" shuffles with the given seed
+// instead of sorting by name: grouped, it shuffles the platform order
+// while the cases inside each platform stay sorted; mixed, it shuffles
+// every visible case into one random run. The same seed always gives the
+// same order — a fresh order appears only when Random is turned on again.
 export function buildVisibleShelves(shelves: Shelf[], options: VisibleShelvesOptions): Shelf[] {
-  const { keyword, platformFilter, formatFilter, caseFormats, sortField, sortDirection, mixed } =
-    options;
+  const {
+    keyword,
+    platformFilter,
+    formatFilter,
+    caseFormats,
+    sortField,
+    sortDirection,
+    mixed,
+    random = false,
+    randomSeed = 0,
+  } = options;
   const filtered = shelves
     .filter((shelf) => platformFilter === "all" || shelf.platform === platformFilter)
     .map((shelf) => ({
@@ -223,13 +238,15 @@ export function buildVisibleShelves(shelves: Shelf[], options: VisibleShelvesOpt
         : a.platform.localeCompare(b.platform)
     );
   }
-  if (!mixed) return filtered;
+  if (!mixed) return random ? shuffleWithSeed(filtered, randomSeed) : filtered;
   const allCases = sortShelfCases(
     filtered.flatMap((shelf) => shelf.cases),
     sortField,
     sortDirection
   );
-  return allCases.length > 0 ? [{ platform: "", cases: allCases }] : [];
+  return allCases.length > 0
+    ? [{ platform: "", cases: random ? shuffleWithSeed(allCases, randomSeed) : allCases }]
+    : [];
 }
 
 // Display preferences persist across visits (localStorage, like the
@@ -245,6 +262,35 @@ export function readStoredCaseScale(): number {
 
 export function readStoredMixed(): boolean {
   return localStorage.getItem(BOOKSHELF_MIXED_KEY) === "true";
+}
+
+export const BOOKSHELF_RANDOM_KEY = "vgt.bookshelfRandom";
+
+export function readStoredRandom(): boolean {
+  return localStorage.getItem(BOOKSHELF_RANDOM_KEY) === "true";
+}
+
+// mulberry32: a small deterministic PRNG — the same seed always shuffles
+// the same way, so a Random shelf stays put until Random is turned on again.
+export function shuffleWithSeed<T>(items: T[], seed: number): T[] {
+  const shuffled = [...items];
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
+
+export function freshRandomSeed(): number {
+  return Math.floor(Math.random() * 0x7fffffff);
 }
 
 const BookshelfPage = () => {
@@ -263,6 +309,8 @@ const BookshelfPage = () => {
   const [templatePlatform, setTemplatePlatform] = useState<PlatformResponse | null>(null);
   const [caseScale, setCaseScaleState] = useState<number>(readStoredCaseScale);
   const [mixed, setMixedState] = useState<boolean>(readStoredMixed);
+  const [random, setRandomState] = useState<boolean>(readStoredRandom);
+  const [randomSeed, setRandomSeed] = useState<number>(() => freshRandomSeed());
   // "Show Hidden" starts off on every visit — hidden games stay off the
   // shelf unless this is checked, and the choice does not stick.
   const [showHidden, setShowHidden] = useState<boolean>(false);
@@ -279,6 +327,14 @@ const BookshelfPage = () => {
   const setMixed = (next: boolean) => {
     setMixedState(next);
     localStorage.setItem(BOOKSHELF_MIXED_KEY, String(next));
+  };
+
+  // Turning Random on draws a fresh seed — the shelf reshuffles once and
+  // then stays put until Random is turned on again.
+  const setRandom = (next: boolean) => {
+    setRandomState(next);
+    localStorage.setItem(BOOKSHELF_RANDOM_KEY, String(next));
+    if (next) setRandomSeed(freshRandomSeed());
   };
 
   const { data: platforms } = usePlatforms();
@@ -323,8 +379,10 @@ const BookshelfPage = () => {
         sortField: "name",
         sortDirection: "asc",
         mixed,
+        random,
+        randomSeed,
       }),
-    [shelves, keyword, platformFilter, formatFilter, caseFormats, mixed]
+    [shelves, keyword, platformFilter, formatFilter, caseFormats, mixed, random, randomSeed]
   );
 
 
@@ -453,6 +511,15 @@ const BookshelfPage = () => {
           />
           <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
             {t("games.bookshelf.mixedHelp")}
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch checked={random} onChange={(event) => setRandom(event.target.checked)} />
+            }
+            label={t("games.bookshelf.random")}
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+            {t("games.bookshelf.randomHelp")}
           </Typography>
           <Divider sx={{ my: 1.5 }} />
           <FormControlLabel

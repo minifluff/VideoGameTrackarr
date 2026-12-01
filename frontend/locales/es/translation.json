@@ -1585,6 +1585,8 @@
       "searchPlaceholder": "Search the shelf…",
       "mixed": "Mixed",
       "mixedHelp": "Mix all cases together instead of grouping by platform.",
+      "random": "Random",
+      "randomHelp": "Shuffle the shelf: platform order when Mixed is off, every case when Mixed is on.",
       "empty": "Nothing on the shelf yet — own some games first.",
       "template": {
         "title": "Spine template · {{platform}}",

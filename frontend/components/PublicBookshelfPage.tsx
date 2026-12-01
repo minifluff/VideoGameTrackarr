@@ -26,14 +26,17 @@ import type { PlatformResponse } from "../api/types";
 import {
   BOOKSHELF_CASE_SCALE_KEY,
   BOOKSHELF_MIXED_KEY,
+  BOOKSHELF_RANDOM_KEY,
   buildCaseFormatsFromEntries,
   buildShelvesFromEntries,
   buildTemplateCaseSizes,
   buildVisibleShelves,
+  freshRandomSeed,
   indexPlatformsByLabel,
   platformFilterLabel,
   readStoredCaseScale,
   readStoredMixed,
+  readStoredRandom,
   resolvePlatformCaseSizes,
   TEMPLATE_TARGET_HEIGHT,
 } from "./BookshelfPage";
@@ -57,6 +60,8 @@ const PublicBookshelfPage = () => {
   const [formatFilter, setFormatFilter] = useState("all");
   const [caseScale, setCaseScaleState] = useState<number>(readStoredCaseScale);
   const [mixed, setMixedState] = useState<boolean>(readStoredMixed);
+  const [random, setRandomState] = useState<boolean>(readStoredRandom);
+  const [randomSeed, setRandomSeed] = useState<number>(() => freshRandomSeed());
   const [optionsMenuAnchor, setOptionsMenuAnchor] = useState<HTMLElement | null>(null);
   const [platformMenuAnchor, setPlatformMenuAnchor] = useState<HTMLElement | null>(null);
   const [formatMenuAnchor, setFormatMenuAnchor] = useState<HTMLElement | null>(null);
@@ -70,6 +75,14 @@ const PublicBookshelfPage = () => {
   const setMixed = (next: boolean) => {
     setMixedState(next);
     localStorage.setItem(BOOKSHELF_MIXED_KEY, String(next));
+  };
+
+  // Turning Random on draws a fresh seed — the shelf reshuffles once and
+  // then stays put until Random is turned on again.
+  const setRandom = (next: boolean) => {
+    setRandomState(next);
+    localStorage.setItem(BOOKSHELF_RANDOM_KEY, String(next));
+    if (next) setRandomSeed(freshRandomSeed());
   };
 
   const entries = data?.entries;
@@ -127,8 +140,10 @@ const PublicBookshelfPage = () => {
         sortField: "name",
         sortDirection: "asc",
         mixed,
+        random,
+        randomSeed,
       }),
-    [shelves, keyword, platformFilter, formatFilter, caseFormats, mixed]
+    [shelves, keyword, platformFilter, formatFilter, caseFormats, mixed, random, randomSeed]
   );
 
 
@@ -252,6 +267,15 @@ const PublicBookshelfPage = () => {
           />
           <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
             {t("games.bookshelf.mixedHelp")}
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch checked={random} onChange={(event) => setRandom(event.target.checked)} />
+            }
+            label={t("games.bookshelf.random")}
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+            {t("games.bookshelf.randomHelp")}
           </Typography>
         </Box>
       </Menu>

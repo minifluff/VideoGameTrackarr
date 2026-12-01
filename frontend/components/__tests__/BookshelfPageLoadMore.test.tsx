@@ -139,6 +139,17 @@ describe("BookshelfPage toolbar", () => {
     expect(screen.getByRole("switch", { name: "Mixed" })).not.toBeChecked();
   });
 
+  it("shows the Random switch in the options popout and persists it", async () => {
+    renderPage();
+    await screen.findByTitle("Zelda — PS5");
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
+    const randomSwitch = await screen.findByRole("switch", { name: "Random" });
+    expect(randomSwitch).not.toBeChecked();
+    fireEvent.click(randomSwitch);
+    expect(randomSwitch).toBeChecked();
+    expect(localStorage.getItem("vgt.bookshelfRandom")).toBe("true");
+  });
+
   it("Mixed drops the platform bookends so every case flows as one run", async () => {
     renderPage();
     await screen.findByTitle("Zelda — PS5");

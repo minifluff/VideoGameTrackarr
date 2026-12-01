@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookshelfEntry, PlatformResponse } from "../../api/types";
-import { buildCaseFormatsFromEntries, buildShelvesFromEntries, buildTemplateCaseSizes, buildVisibleShelves, caseFormatsKey, caseSize, contrastTextColor, indexPlatformsByLabel, packRows, platformFilterLabel, resolvePlatformCaseSizes, sortShelfCases, spineStyle, TITLE_BOTTOM_INSET, TITLE_TOP_INSET, titleBandLight } from "../BookshelfPage";
+import { buildCaseFormatsFromEntries, buildShelvesFromEntries, buildTemplateCaseSizes, buildVisibleShelves, caseFormatsKey, caseSize, contrastTextColor, freshRandomSeed, indexPlatformsByLabel, packRows, platformFilterLabel, resolvePlatformCaseSizes, shuffleWithSeed, sortShelfCases, spineStyle, TITLE_BOTTOM_INSET, TITLE_TOP_INSET, titleBandLight } from "../BookshelfPage";
 import { BOOKEND_WIDTH } from "../BookshelfGrid";
 import { presetForDimensions } from "../../utils/caseSizes";
 
@@ -446,5 +446,102 @@ describe("buildVisibleShelves", () => {
   it("returns nothing when a filter matches no case", () => {
     expect(buildVisibleShelves(shelves, { ...options, keyword: "zzz" })).toEqual([]);
     expect(buildVisibleShelves(shelves, { ...options, mixed: true, keyword: "zzz" })).toEqual([]);
+  });
+});
+
+describe("shuffleWithSeed", () => {
+  it("returns the same order for the same seed", () => {
+    const items = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    expect(shuffleWithSeed(items, 42)).toEqual(["c", "h", "b", "a", "g", "f", "d", "e"]);
+    expect(shuffleWithSeed(items, 42)).toEqual(shuffleWithSeed(items, 42));
+    expect(shuffleWithSeed(items, 7)).not.toEqual(shuffleWithSeed(items, 42));
+  });
+
+  it("returns every item exactly once and leaves the input alone", () => {
+    const items = [1, 2, 3, 4, 5, 6, 7, 8];
+    expect([...shuffleWithSeed(items, 7)].sort((a, b) => a - b)).toEqual(items);
+    expect(items).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("handles empty and single-item lists", () => {
+    expect(shuffleWithSeed([], 5)).toEqual([]);
+    expect(shuffleWithSeed(["only"], 5)).toEqual(["only"]);
+  });
+});
+
+describe("freshRandomSeed", () => {
+  it("returns a non-negative integer in range", () => {
+    const seed = freshRandomSeed();
+    expect(Number.isInteger(seed)).toBe(true);
+    expect(seed).toBeGreaterThanOrEqual(0);
+    expect(seed).toBeLessThan(0x7fffffff);
+  });
+});
+
+describe("buildVisibleShelves random", () => {
+  const entries = [
+    entry({ gameId: 1, name: "Alpha One", platformLabel: "Alpha", formats: ["physical"] }),
+    entry({ gameId: 2, name: "Alpha Two", platformLabel: "Alpha", formats: ["physical"] }),
+    entry({ gameId: 3, name: "Beta One", platformLabel: "Beta", formats: ["physical"] }),
+    entry({ gameId: 4, name: "Beta Two", platformLabel: "Beta", formats: ["physical"] }),
+    entry({ gameId: 5, name: "Delta One", platformLabel: "Delta", formats: ["physical"] }),
+    entry({ gameId: 6, name: "Gamma One", platformLabel: "Gamma", formats: ["physical"] }),
+  ];
+  const shelves = buildShelvesFromEntries(entries);
+  const caseFormats = buildCaseFormatsFromEntries(entries);
+  const options = {
+    keyword: "",
+    platformFilter: "all",
+    formatFilter: "all",
+    caseFormats,
+    sortField: "name" as const,
+    sortDirection: "asc" as const,
+    mixed: false,
+  };
+
+  it("shuffles the platform order when random, keeping cases sorted inside each shelf", () => {
+    const visible = buildVisibleShelves(shelves, { ...options, random: true, randomSeed: 1234 });
+    expect(visible.map((shelf) => shelf.platform)).toEqual(["Gamma", "Beta", "Delta", "Alpha"]);
+    expect(
+      visible.flatMap((shelf) => shelf.cases).map((c) => c.game.name).sort()
+    ).toEqual(["Alpha One", "Alpha Two", "Beta One", "Beta Two", "Delta One", "Gamma One"]);
+    for (const shelf of visible) {
+      const names = shelf.cases.map((c) => c.game.name);
+      expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    }
+  });
+
+  it("is deterministic for the same seed, grouped or mixed", () => {
+    const grouped = buildVisibleShelves(shelves, { ...options, random: true, randomSeed: 99 });
+    expect(buildVisibleShelves(shelves, { ...options, random: true, randomSeed: 99 })).toEqual(grouped);
+    const mixed = buildVisibleShelves(shelves, { ...options, random: true, randomSeed: 99, mixed: true });
+    expect(buildVisibleShelves(shelves, { ...options, random: true, randomSeed: 99, mixed: true })).toEqual(mixed);
+  });
+
+  it("shuffles every case into one run when random and mixed", () => {
+    const visible = buildVisibleShelves(shelves, { ...options, random: true, randomSeed: 1234, mixed: true });
+    expect(visible).toHaveLength(1);
+    expect(visible[0].cases.map((c) => c.game.name)).toEqual([
+      "Alpha Two",
+      "Gamma One",
+      "Beta One",
+      "Delta One",
+      "Beta Two",
+      "Alpha One",
+    ]);
+  });
+
+  it("keeps today's order when random is off", () => {
+    const visible = buildVisibleShelves(shelves, { ...options });
+    expect(visible.map((shelf) => shelf.platform)).toEqual(["Alpha", "Beta", "Delta", "Gamma"]);
+    const mixed = buildVisibleShelves(shelves, { ...options, mixed: true });
+    expect(mixed[0].cases.map((c) => c.game.name)).toEqual([
+      "Alpha One",
+      "Alpha Two",
+      "Beta One",
+      "Beta Two",
+      "Delta One",
+      "Gamma One",
+    ]);
   });
 });
