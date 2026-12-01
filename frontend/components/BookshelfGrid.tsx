@@ -406,7 +406,7 @@ const BookshelfGrid = ({
               width: item.width,
               height: item.height,
               p: 0,
-              border: "none",
+              border: "1px solid #000",
               borderRadius: "2px 2px 0 0",
               cursor: "pointer",
               overflow: "hidden",
