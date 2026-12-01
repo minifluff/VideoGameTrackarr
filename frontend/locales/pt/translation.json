@@ -1057,7 +1057,14 @@
       "columnLibrary": "Biblioteca",
       "columnLabels": "Etiquetas",
       "sortAscending": "Ascendente",
-      "sortDescending": "Descendente"
+      "sortDescending": "Descendente",
+      "timelineUnknownYear": "Unknown",
+      "view": "View",
+      "view_compact": "Compact",
+      "view_covers": "Covers",
+      "view_overview": "Overview",
+      "view_table": "Table",
+      "view_timeline": "Timeline"
     },
     "listToolbar": {
       "exitSelectionModeAriaLabel": "Sair do modo de seleção",

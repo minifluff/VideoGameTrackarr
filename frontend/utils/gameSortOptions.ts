@@ -70,3 +70,12 @@ export function pickGameSortField(current: GameSortOption, field: GameSortField)
   const item = GAME_SORT_FIELDS.find((option) => option.field === field);
   return makeGameSort(field, item?.defaultDirection ?? "asc");
 }
+
+// A Table column header click: the same field flips direction, a new field starts
+// in its default direction (same as the Sort menu's pick).
+export function nextGameSort(current: GameSortOption, field: GameSortField): GameSortOption {
+  if (gameSortField(current) === field) {
+    return makeGameSort(field, gameSortDirection(current) === "asc" ? "desc" : "asc");
+  }
+  return pickGameSortField(current, field);
+}

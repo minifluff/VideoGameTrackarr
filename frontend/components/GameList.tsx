@@ -29,9 +29,11 @@ import { ALL_KNOWN_STOREFRONTS } from "../utils/storefronts";
 import { showUndoToast } from "./UndoToast";
 import GameCard from "./GameCard";
 import GameListToolbar, { TIME_TO_BEAT_OPTIONS, type OwnershipStatus, type TimeToBeatRange } from "./GameListToolbar";
+import { GameCompactRows, GameOverviewRows, GameTable, GameTimelineRows, type GameListView } from "./GameListViews";
 import ManageTagsDialog from "./ManageTagsDialog";
 import VirtualGameGrid from "./VirtualGameGrid";
 import { usePruneStaleIds, useSessionState } from "../hooks/useSessionState";
+import { useLocalPreference } from "../hooks/useLocalPreference";
 import { useScrollCollapse } from "../hooks/useScrollCollapse";
 import { useAppearance } from "../theme/AppearanceProvider";
 import { useSearchHandoff } from "../navigation/GlobalSearch";
@@ -132,6 +134,9 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
   // first visit, then remembered for this page's session key only.
   const { cardSize: globalCardSize } = useAppearance();
   const [cardSize, setCardSize] = useSessionState(`${sp}.cardSize`, globalCardSize);
+  // The list view (Covers / Table / Overview / Compact / Timeline) is a display
+  // preference kept across visits, like the bookshelf prefs.
+  const [view, setView] = useLocalPreference<GameListView>("games.view", "covers");
   // Hidden games (hide_from_public) stay out of the grid unless the user asks
   // to see them — "Show Hidden" starts off on every visit.
   const [showHidden, setShowHidden] = useState(false);
@@ -624,6 +629,8 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
             onSortChange={setSort}
             cardSize={cardSize}
             onCardSizeChange={setCardSize}
+            view={view}
+            onViewChange={setView}
             showHidden={showHidden}
             onShowHiddenChange={setShowHidden}
             playStatuses={playStatuses}
@@ -668,6 +675,40 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
               </>
             )}
           </Paper>
+        ) : view === "table" ? (
+          <GameTable
+            games={visibleGames}
+            onOpen={handleGameClick}
+            selecting={selectionMode}
+            selectedIds={selectedIds}
+            onToggleSelect={toggleSelected}
+            sort={sort}
+            onSortChange={setSort}
+          />
+        ) : view === "overview" ? (
+          <GameOverviewRows
+            games={visibleGames}
+            onOpen={handleGameClick}
+            selecting={selectionMode}
+            selectedIds={selectedIds}
+            onToggleSelect={toggleSelected}
+          />
+        ) : view === "compact" ? (
+          <GameCompactRows
+            games={visibleGames}
+            onOpen={handleGameClick}
+            selecting={selectionMode}
+            selectedIds={selectedIds}
+            onToggleSelect={toggleSelected}
+          />
+        ) : view === "timeline" ? (
+          <GameTimelineRows
+            games={visibleGames}
+            onOpen={handleGameClick}
+            selecting={selectionMode}
+            selectedIds={selectedIds}
+            onToggleSelect={toggleSelected}
+          />
         ) : (
           <VirtualGameGrid
             cardSize={cardSize}

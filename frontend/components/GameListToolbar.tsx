@@ -5,16 +5,22 @@ import CheckIcon from "@mui/icons-material/Check";
 import ClearIcon from "@mui/icons-material/Clear";
 import CloseIcon from "@mui/icons-material/Close";
 import DeleteIcon from "@mui/icons-material/Delete";
+import DensitySmallIcon from "@mui/icons-material/DensitySmall";
 import DoneAllIcon from "@mui/icons-material/DoneAll";
 import FilterAltIcon from "@mui/icons-material/FilterAlt";
+import GridViewIcon from "@mui/icons-material/GridView";
 import LabelIcon from "@mui/icons-material/Label";
 import SearchIcon from "@mui/icons-material/Search";
 import SortIcon from "@mui/icons-material/Sort";
+import TableRowsIcon from "@mui/icons-material/TableRows";
+import TimelineIcon from "@mui/icons-material/Timeline";
 import TuneIcon from "@mui/icons-material/Tune";
+import ViewAgendaIcon from "@mui/icons-material/ViewAgenda";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import ConfirmDialog from "./ConfirmDialog";
 import CustomizeFiltersDialog from "./CustomizeFiltersDialog";
+import type { GameListView } from "./GameListViews";
 import Badge from "@mui/material/Badge";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -118,7 +124,7 @@ interface GameTypeOption {
 // English rather than i18n keys, matching this codebase's existing precedent for category
 // value labels (ManualGameForm.tsx's CATEGORY_OPTIONS, utils.ts's ADDON_TYPE_LABELS) — only
 // the filter's own label/placeholder chrome is translated, same as every other filter here.
-const GAME_TYPE_OPTIONS: GameTypeOption[] = [
+export const GAME_TYPE_OPTIONS: GameTypeOption[] = [
   { value: "main_game", label: "Main Game" },
   { value: "bundle", label: "Bundle" },
   { value: "standalone_expansion", label: "Standalone Expansion" },
@@ -126,6 +132,16 @@ const GAME_TYPE_OPTIONS: GameTypeOption[] = [
   { value: "remaster", label: "Remaster" },
   { value: "expanded_game", label: "Expanded Game" },
   { value: "port", label: "Port" },
+];
+
+// The Games page's view switcher (Options menu): one entry per view, each with its own
+// icon. Labels come from games.listView.view_*.
+const VIEW_OPTIONS: { value: GameListView; labelKey: string; icon: ReactNode }[] = [
+  { value: "covers", labelKey: "games.listView.view_covers", icon: <GridViewIcon /> },
+  { value: "table", labelKey: "games.listView.view_table", icon: <TableRowsIcon /> },
+  { value: "overview", labelKey: "games.listView.view_overview", icon: <ViewAgendaIcon /> },
+  { value: "compact", labelKey: "games.listView.view_compact", icon: <DensitySmallIcon /> },
+  { value: "timeline", labelKey: "games.listView.view_timeline", icon: <TimelineIcon /> },
 ];
 
 interface FormatOption {
@@ -387,6 +403,11 @@ interface GameListToolbarProps {
   // the global size.
   cardSize?: number;
   onCardSizeChange?: (size: number) => void;
+  // Optional like showHidden — only the Games page passes these; rendered in the
+  // Options menu as a View section (one MenuItem per view, each with its own icon)
+  // when provided. Other pages keep their covers grid and no View section.
+  view?: GameListView;
+  onViewChange?: (view: GameListView) => void;
   // Optional like showMissing — only the Games page passes these; rendered in
   // the Options menu right under the card size slider when provided. Hidden
   // games (hide_from_public) stay out of the grid unless this is checked.
@@ -501,6 +522,8 @@ const GameListToolbar = ({
   onSortChange,
   cardSize,
   onCardSizeChange,
+  view,
+  onViewChange,
   showHidden,
   onShowHiddenChange,
   showMissing,
@@ -1496,6 +1519,8 @@ const GameListToolbar = ({
               <Slider
                 value={cardSize ?? 1.0}
                 onChange={(_event, value) => onCardSizeChange?.(value as number)}
+                // Card size only sizes the Covers grid — the row views ignore it.
+                disabled={view !== undefined && view !== "covers"}
                 min={0.5}
                 max={2.0}
                 step={0.1}
@@ -1524,6 +1549,32 @@ const GameListToolbar = ({
                   }
                   label={t("games.listToolbar.showHidden")}
                 />
+              </>
+            ) : null}
+            {onViewChange !== undefined && view !== undefined ? (
+              <>
+                <Divider sx={{ my: 1.5 }} />
+                <Typography variant="subtitle2" gutterBottom>
+                  {t("games.listView.view")}
+                </Typography>
+                {VIEW_OPTIONS.map((option) => {
+                  const selected = view === option.value;
+                  return (
+                    <MenuItem
+                      key={option.value}
+                      selected={selected}
+                      onClick={() => {
+                        onViewChange(option.value);
+                        setOptionsMenuAnchor(null);
+                      }}
+                      sx={{ px: 0 }}
+                    >
+                      <ListItemIcon sx={{ minWidth: 32 }}>{option.icon}</ListItemIcon>
+                      <ListItemText>{t(option.labelKey)}</ListItemText>
+                      {selected ? <CheckIcon fontSize="small" color="primary" sx={{ ml: 2 }} /> : null}
+                    </MenuItem>
+                  );
+                })}
               </>
             ) : null}
           </Box>

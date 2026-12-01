@@ -437,3 +437,74 @@ describe("GameListToolbar filter layout", () => {
     expect(within(customizeDialog).getByText("Tags")).toBeInTheDocument();
   });
 });
+
+describe("GameListToolbar view options", () => {
+  async function openOptions() {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Options" }));
+    return user;
+  }
+
+  it("lists all five views with the current one marked", async () => {
+    renderToolbar({
+      cardSize: 1.0,
+      onCardSizeChange: vi.fn(),
+      view: "table",
+      onViewChange: vi.fn(),
+    });
+    await openOptions();
+
+    for (const label of ["Covers", "Table", "Overview", "Compact", "Timeline"]) {
+      expect(screen.getByRole("menuitem", { name: label })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("menuitem", { name: "Table" })).toHaveClass("Mui-selected");
+    expect(screen.getByRole("menuitem", { name: "Covers" })).not.toHaveClass("Mui-selected");
+  });
+
+  it("reports the picked view and closes the menu", async () => {
+    const props = renderToolbar({
+      cardSize: 1.0,
+      onCardSizeChange: vi.fn(),
+      view: "covers",
+      onViewChange: vi.fn(),
+    });
+    const user = await openOptions();
+
+    await user.click(screen.getByRole("menuitem", { name: "Compact" }));
+
+    expect(props.onViewChange).toHaveBeenCalledWith("compact");
+    expect(screen.queryByRole("menuitem", { name: "Compact" })).not.toBeInTheDocument();
+  });
+
+  it("disables the card-size slider off Covers and enables it on Covers", async () => {
+    renderToolbar({
+      cardSize: 1.0,
+      onCardSizeChange: vi.fn(),
+      view: "overview",
+      onViewChange: vi.fn(),
+    });
+    await openOptions();
+
+    expect(screen.getByRole("slider", { name: "Game card size" })).toBeDisabled();
+  });
+
+  it("keeps the card-size slider enabled on Covers", async () => {
+    renderToolbar({
+      cardSize: 1.0,
+      onCardSizeChange: vi.fn(),
+      view: "covers",
+      onViewChange: vi.fn(),
+    });
+    await openOptions();
+
+    expect(screen.getByRole("slider", { name: "Game card size" })).toBeEnabled();
+  });
+
+  it("shows no View section without the view props", async () => {
+    renderToolbar({ cardSize: 1.0, onCardSizeChange: vi.fn() });
+    await openOptions();
+
+    expect(screen.queryByRole("menuitem", { name: "Table" })).not.toBeInTheDocument();
+    expect(screen.queryByText("View")).not.toBeInTheDocument();
+  });
+});
