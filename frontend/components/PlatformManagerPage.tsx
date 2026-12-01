@@ -6,8 +6,10 @@ import AddIcon from "@mui/icons-material/Add";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
+import FormControlLabel from "@mui/material/FormControlLabel";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
+import Switch from "@mui/material/Switch";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -22,6 +24,7 @@ import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 import type { PlatformResponse } from "../api/types";
+import { useLocalPreference } from "../hooks/useLocalPreference";
 import { useCreatePlatform, useDeletePlatform, useMassMoveGames, usePlatforms, useUpdatePlatform } from "../hooks/usePlatforms";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import ConfirmDialog from "./ConfirmDialog";
@@ -48,6 +51,7 @@ const PlatformManagerPage = () => {
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [sortBy, setSortBy] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [hideEmpty, setHideEmpty] = useLocalPreference("platformManager.hideEmpty", true);
 
   const handleSort = (key: SortKey) => {
     if (sortBy === key) {
@@ -60,7 +64,7 @@ const PlatformManagerPage = () => {
   };
 
   const sorted = useMemo(() => {
-    const list = [...(platforms ?? [])];
+    const list = [...(platforms ?? [])].filter((platform) => !hideEmpty || platform.gameCount > 0);
     const dir = sortDir === "asc" ? 1 : -1;
     return list.sort((a, b) => {
       let va: string | number;
@@ -85,7 +89,7 @@ const PlatformManagerPage = () => {
       if (va > vb) return dir;
       return 0;
     });
-  }, [platforms, sortBy, sortDir]);
+  }, [platforms, sortBy, sortDir, hideEmpty]);
 
   const paged = useMemo(() => {
     const start = page * rowsPerPage;
@@ -207,7 +211,21 @@ const PlatformManagerPage = () => {
 
       <Paper sx={{ width: "100%", mb: 2, borderRadius: 2 }}>
         <Toolbar sx={{ display: "flex", justifyContent: "space-between" }}>
-          <Typography variant="h6">{t("nav.platformManager")}</Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+            <Typography variant="h6">{t("nav.platformManager")}</Typography>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={hideEmpty}
+                  onChange={(event) => {
+                    setHideEmpty(event.target.checked);
+                    setPage(0);
+                  }}
+                />
+              }
+              label={t("settings.platformManager.hideEmptyLabel")}
+            />
+          </Box>
           <Box sx={{ display: "flex", gap: 1 }}>
             {selected.length > 0 && (
               <Tooltip title={t("common.delete")}>

@@ -601,7 +601,8 @@
       "gamesColumn": "Games",
       "igdbIdColumn": "IGDB ID",
       "slugColumn": "Slug",
-      "slugHint": "Leave blank to auto-generate from the name"
+      "slugHint": "Leave blank to auto-generate from the name",
+      "hideEmptyLabel": "Hide empty"
     },
     "share": {
       "heading": "Share",

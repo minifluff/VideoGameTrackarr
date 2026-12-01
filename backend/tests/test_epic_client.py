@@ -215,6 +215,90 @@ async def test_owned_games_carry_platform_tags_from_release_info():
 
 
 @respx.mock
+async def test_owned_games_prefer_the_library_records_platform_over_release_info():
+    # The record says what this account owns; the catalog's releaseInfo only says
+    # where the title is released. A game owned only on Android can share the PC
+    # listing in the bulk lookup, so its releaseInfo says Windows while the record
+    # says Android — the record wins, or the game lands on PC. When the record
+    # carries no usable platform list, the catalog tags are the fallback.
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {"namespace": "ns1", "catalogItemId": "android-only", "platform": ["Android"]},
+                    {"namespace": "ns1", "catalogItemId": "record-empty"},
+                    {"namespace": "ns1", "catalogItemId": "record-blank", "platform": []},
+                    {"namespace": "ns1", "catalogItemId": "win-and-android", "platform": ["Win32", "Android"]},
+                    {"namespace": "ns1", "catalogItemId": "android-no-info", "platform": ["Android"]},
+                    {"namespace": "ns1", "catalogItemId": "record-string", "platform": "Android"},
+                    {
+                        "namespace": "ns1",
+                        "catalogItemId": "ghost-android",
+                        "platform": ["Android"],
+                        "sandboxName": "Ghost Game",
+                        "appName": "hash-ghost",
+                    },
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "android-only": {
+                    "title": "Android Only",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Windows"}],
+                },
+                "record-empty": {
+                    "title": "Record Empty",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Android"}],
+                },
+                "record-blank": {
+                    "title": "Record Blank",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Android"}],
+                },
+                "win-and-android": {
+                    "title": "Win And Android",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Windows"}],
+                },
+                "android-no-info": {"title": "Android No Info", "categories": [{"path": "games"}]},
+                "record-string": {
+                    "title": "Record String",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Windows"}],
+                },
+            },
+        )
+    )
+    _mock_single_items_not_found("ns1")
+
+    async with EpicClient(refresh_token="refresh-1") as client:
+        games = await client.get_owned_games()
+
+    assert {game.catalog_item_id: game.platform_tags for game in games} == {
+        "android-only": ["Android"],
+        "record-empty": ["Android"],
+        "record-blank": ["Android"],
+        # "Win32" is the same Windows release — Windows present means the
+        # service layer leaves this on the picked/default (PC) platform.
+        "win-and-android": ["Android", "Windows"],
+        "android-no-info": ["Android"],
+        "record-string": ["Android"],
+        "ghost-android": ["Android"],
+    }
+    # The surfaced row is unchanged: titled by sandboxName, no cover, record tags.
+    ghost = next(game for game in games if game.catalog_item_id == "ghost-android")
+    assert (ghost.name, ghost.cover_url) == ("Ghost Game", None)
+
+
+@respx.mock
 async def test_a_rejected_library_call_is_an_auth_error():
     respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
     respx.get(EPIC_LIBRARY_URL).mock(return_value=httpx.Response(401))

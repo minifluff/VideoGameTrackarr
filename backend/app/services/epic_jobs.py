@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -18,6 +19,8 @@ from app.services.igdb_client import (
 )
 from app.services.job_registry import JobDefinition
 from app.services.sync_manual_match import find_unique_manual_game
+
+logger = logging.getLogger(__name__)
 
 JOB_EPIC_IMPORT = "epic_import"
 
@@ -94,6 +97,13 @@ async def _cache_and_match(
                 epic_repository.set_platform_id(db, entry, platform.id)
             elif epic_service.tags_include_windows(game.platform_tags):
                 epic_repository.set_platform_id(db, entry, None)
+            # TEMPORARY DIAGNOSTIC (Android-only games landing on PC) — remove once diagnosed.
+            logger.info(
+                "EPIC-DIAG platform %s tags=%s resolved=%s",
+                game.name,
+                game.platform_tags,
+                platform.name if platform is not None else "default",
+            )
             db.commit()
             if entry.game_id is None and not entry.dismissed:
                 to_match.append(game)

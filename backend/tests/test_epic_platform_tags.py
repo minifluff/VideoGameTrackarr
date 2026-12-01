@@ -7,15 +7,33 @@ sandbox (the public fetch needs a sign-in), so every level is defensive and
 the tests drive the tags through fake catalog items.
 """
 
+import logging
+
+import httpx
 import pytest
+import respx
 
 from app.models.catalog import Game, GameCategory, Platform
 from app.models.epic import EpicLibraryEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.repositories import platform_repository
 from app.services import epic_jobs, epic_service
-from app.services.epic_client import EpicClient, EpicOwnedGame
+from app.services.epic_client import (
+    EPIC_CATALOG_URL,
+    EPIC_LIBRARY_URL,
+    EPIC_OAUTH_URL,
+    EpicClient,
+    EpicOwnedGame,
+)
 from app.services.igdb_client import IGDBClient
+
+_TOKENS = {
+    "access_token": "access-1",
+    "refresh_token": "refresh-2",
+    "account_id": "acc-42",
+    "displayName": "Jill",
+    "expires_in": 7200,
+}
 
 
 def _owned(item_id: str, name: str, platform_tags: list[str] | None = None) -> EpicOwnedGame:
@@ -250,6 +268,59 @@ def test_import_stores_the_tag_decided_platform_on_unmatched_entries_too(db_sess
     assert entries["android-game"].platform.igdb_id == 34
     assert entries["win-game"].platform_id is None
     assert entries["no-tags"].platform_id is None
+
+
+@respx.mock
+def test_import_lands_an_android_owned_game_on_android_even_when_the_catalog_says_windows(
+    db_session, test_user, monkeypatch, caplog
+):
+    # The record says what the account owns; the catalog's releaseInfo only says
+    # where the title is released. A game owned only on Android shares the PC
+    # listing in the bulk lookup, so its releaseInfo says Windows — the record
+    # must still land it on Android, while a record that really is Win32+Android
+    # stays on the picked/default (PC) platform.
+    caplog.set_level(logging.INFO, logger="app.services.epic_jobs")
+    _connect(db_session, test_user)
+    respx.post(EPIC_OAUTH_URL).mock(return_value=httpx.Response(200, json=_TOKENS))
+    respx.get(EPIC_LIBRARY_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "records": [
+                    {"namespace": "ns1", "catalogItemId": "android-owned", "platform": ["Android"]},
+                    {"namespace": "ns1", "catalogItemId": "win-and-android", "platform": ["Win32", "Android"]},
+                ]
+            },
+        )
+    )
+    respx.get(EPIC_CATALOG_URL.format(namespace="ns1")).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "android-owned": {
+                    "title": "Android Owned",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Windows"}],
+                },
+                "win-and-android": {
+                    "title": "Win And Android",
+                    "categories": [{"path": "games"}],
+                    "releaseInfo": [{"platformTag": "Windows"}],
+                },
+            },
+        )
+    )
+    _fake_igdb(monkeypatch, {})
+
+    epic_jobs.run(lambda: db_session)
+
+    entries = {e.epic_catalog_item_id: e for e in db_session.query(EpicLibraryEntry).all()}
+    assert entries["android-owned"].platform.slug == "android"
+    assert entries["android-owned"].platform.igdb_id == 34
+    assert entries["win-and-android"].platform_id is None
+    # TEMPORARY DIAGNOSTIC (Android-only games landing on PC) — remove once diagnosed.
+    assert "EPIC-DIAG platform Android Owned tags=['Android'] resolved=Android" in caplog.text
+    assert "EPIC-DIAG platform Win And Android tags=['Android', 'Windows'] resolved=default" in caplog.text
 
 
 def test_reimport_re_resolves_and_a_tagless_run_keeps_the_decision(db_session, test_user, monkeypatch):

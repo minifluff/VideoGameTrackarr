@@ -91,9 +91,11 @@ class EpicOwnedGame:
     product_id: str | None
     name: str
     cover_url: str | None
-    # The catalog item's releaseInfo platformTag values ("Windows", "Mac", "Android",
-    # "iOS", ...): which platforms this title is released on. Empty when the catalog
-    # didn't say — the service layer falls back to the picked/default platform then.
+    # The platforms this title is owned on: the library record's own platform
+    # list first ("Windows", "Mac", "Android", "iOS", ...), falling back to the
+    # catalog item's releaseInfo platformTag values when the record carries no
+    # usable list. Empty when neither said — the service layer falls back to the
+    # picked/default platform then.
     platform_tags: list[str] = field(default_factory=list)
 
     def lookup_ids(self) -> list[str]:
@@ -320,14 +322,23 @@ class EpicClient:
                     missing_records.append(items[item_id])
             for item_id, item in catalog.items():
                 if _is_base_game(item):
+                    record = items[item_id]
+                    # The record says what this account owns; the catalog's
+                    # releaseInfo only says where the title is released. A game
+                    # owned only on Android can share the PC listing in the bulk
+                    # lookup, so its releaseInfo says Windows while the record
+                    # says Android — the record wins, or the game lands on PC.
+                    # Fall back to the catalog tags when the record carries no
+                    # usable platform list.
+                    record_tags = _record_platform_tags(record)
                     games.append(
                         EpicOwnedGame(
                             catalog_item_id=item_id,
                             namespace=namespace,
-                            product_id=_str_or_none(items[item_id].get("productId")),
+                            product_id=_str_or_none(record.get("productId")),
                             name=str(item.get("title") or item_id),
                             cover_url=_cover_url(item),
-                            platform_tags=_platform_tags(item),
+                            platform_tags=record_tags or _platform_tags(item),
                         )
                     )
         # TEMPORARY DIAGNOSTIC (112 Operator library fetch) — remove once diagnosed.
