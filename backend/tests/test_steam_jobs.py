@@ -69,7 +69,7 @@ def test_run_phase2_rollback_in_one_match_does_not_wipe_another_match(db_session
             SteamOwnedGame(app_id=2, name="Bad Game", playtime_minutes=20, last_played_at=None),
         ]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         return {1: 101, 2: 202}
 
     async def fake_import(db, igdb_client, igdb_id):
@@ -88,7 +88,7 @@ def test_run_phase2_rollback_in_one_match_does_not_wipe_another_match(db_session
         return SimpleNamespace(game=game)
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
     monkeypatch.setattr("app.services.game_service.import_game_from_igdb", fake_import)
 
     result = steam_jobs.run(lambda: Session(bind=db_session.bind))
@@ -124,12 +124,12 @@ def test_run_never_writes_progress_for_an_already_owned_game(db_session, test_us
             )
         ]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         assert steam_app_ids == [220]
         return {220: 233}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     result = steam_jobs.run(lambda: db_session)
 
@@ -154,11 +154,11 @@ def test_run_caches_the_match_for_an_untracked_game(db_session, test_user, monke
     async def fake_get_owned_games(self, steam_id_64):
         return [SteamOwnedGame(app_id=220, name="Half-Life 2", playtime_minutes=754, last_played_at=None)]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         return {220: 233}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     result = steam_jobs.run(lambda: db_session)
 
@@ -179,17 +179,19 @@ def test_run_isolates_a_per_game_failure(db_session, test_user, monkeypatch):
 
     # The batched lookup fails for the whole chunk, so the job falls back to one
     # lookup per game — where app 2's lookup raises, exactly as before.
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         raise RuntimeError("IGDB request failed")
 
-    async def fake_get_igdb_id(self, steam_app_id):
-        if steam_app_id == 2:
+    async def fake_get_igdb_id(self, source, steam_app_id):
+        # The shared resolver passes the uid as a string (get_igdb_id_for_external
+        # takes uid: str) — compare as one, like the real client would.
+        if steam_app_id == "2":
             raise RuntimeError("IGDB request failed")
         return None  # unmatched is fine for "Good Game" — just proves it isn't skipped
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
-    monkeypatch.setattr(IGDBClient, "get_igdb_id_for_steam_appid", fake_get_igdb_id)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_id_for_external", fake_get_igdb_id)
 
     result = steam_jobs.run(lambda: db_session)
 
@@ -210,12 +212,12 @@ def test_run_skips_matching_for_an_ignored_entry(db_session, test_user, monkeypa
     async def fake_get_owned_games(self, steam_id_64):
         return [SteamOwnedGame(app_id=220, name="Half-Life 2", playtime_minutes=754, last_played_at=None)]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         match_calls.extend(steam_app_ids)
         return {220: 233}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     steam_jobs.run(lambda: db_session)
 
@@ -234,13 +236,13 @@ def test_run_caches_and_matches_a_new_wishlist_item(db_session, test_user, monke
     async def fake_get_wishlist(self, steam_id_64):
         return [SteamWishlistItem(app_id=220, added_at=datetime(2026, 1, 1, tzinfo=UTC))]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         assert steam_app_ids == [220]
         return {220: 233}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", _empty_owned_games)
     monkeypatch.setattr(SteamClient, "get_wishlist", fake_get_wishlist)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     result = steam_jobs.run(lambda: db_session)
 
@@ -279,13 +281,13 @@ def test_run_skips_matching_for_a_dismissed_wishlist_entry(db_session, test_user
     async def fake_get_wishlist(self, steam_id_64):
         return [SteamWishlistItem(app_id=220, added_at=None)]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         match_calls.extend(steam_app_ids)
         return {220: 233}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", _empty_owned_games)
     monkeypatch.setattr(SteamClient, "get_wishlist", fake_get_wishlist)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     steam_jobs.run(lambda: db_session)
 
@@ -301,12 +303,12 @@ def test_run_isolates_a_wishlist_failure_from_the_owned_games_result(db_session,
     async def failing_get_wishlist(self, steam_id_64):
         raise RuntimeError("wishlist request failed")
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         return {}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
     monkeypatch.setattr(SteamClient, "get_wishlist", failing_get_wishlist)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     result = steam_jobs.run(lambda: db_session)
 
@@ -327,11 +329,11 @@ def test_run_relinks_an_already_matched_game_when_igdb_mapping_changes(db_sessio
     async def fake_get_owned_games(self, steam_id_64):
         return [SteamOwnedGame(app_id=220, name="Half-Life 2", playtime_minutes=10, last_played_at=None)]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         return {220: 444}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     steam_jobs.run(lambda: db_session)
 
@@ -348,11 +350,11 @@ def test_run_keeps_an_already_matched_game_when_mapping_unchanged(db_session, te
     async def fake_get_owned_games(self, steam_id_64):
         return [SteamOwnedGame(app_id=220, name="Half-Life 2", playtime_minutes=10, last_played_at=None)]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         return {220: 233}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     result = steam_jobs.run(lambda: db_session)
 
@@ -374,11 +376,11 @@ def test_run_never_overwrites_a_custom_link(db_session, test_user, monkeypatch):
     async def fake_get_owned_games(self, steam_id_64):
         return [SteamOwnedGame(app_id=220, name="Half-Life 2", playtime_minutes=10, last_played_at=None)]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         return {220: 233}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     steam_jobs.run(lambda: db_session)
 
@@ -396,13 +398,39 @@ def test_run_relinks_a_matched_wishlist_item_when_mapping_changes(db_session, te
     async def fake_get_wishlist(self, steam_id_64):
         return [SteamWishlistItem(app_id=220, added_at=None)]
 
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         return {220: 444}
 
     monkeypatch.setattr(SteamClient, "get_owned_games", _empty_owned_games)
     monkeypatch.setattr(SteamClient, "get_wishlist", fake_get_wishlist)
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     steam_jobs.run(lambda: db_session)
 
     assert steam_wishlist_repository.get_entry(db_session, 220).game_id == new_game_id
+
+
+def test_run_wishlist_failures_carry_no_game_name(db_session, test_user, monkeypatch):
+    # Steam's wishlist failures never had a gameName (GetWishlist gives no names) —
+    # the shared match helper preserves that shape even though the candidates carry
+    # the stored name. The owned-games failures above still include it.
+    _configure_steam(monkeypatch, test_user, db_session)
+
+    async def fake_get_wishlist(self, steam_id_64):
+        return [SteamWishlistItem(app_id=220, added_at=None)]
+
+    async def failing_batch(self, source, steam_app_ids):
+        raise RuntimeError("IGDB is down")
+
+    async def failing_single(self, source, steam_app_id):
+        raise RuntimeError("IGDB is down")
+
+    monkeypatch.setattr(SteamClient, "get_owned_games", _empty_owned_games)
+    monkeypatch.setattr(SteamClient, "get_wishlist", fake_get_wishlist)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", failing_batch)
+    monkeypatch.setattr(IGDBClient, "get_igdb_id_for_external", failing_single)
+
+    result = steam_jobs.run(lambda: db_session)
+
+    assert result["wishlist"]["failed"] == 1
+    assert result["wishlist"]["failures"] == [{"gameId": 220, "error": "IGDB is down"}]

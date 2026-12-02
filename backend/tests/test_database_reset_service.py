@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from app.models.catalog import Game, GameCategory
 from app.models.gog import GogDownload, GogDownloadStatus, GogLibraryEntry, GogWishlistEntry
+from app.models.ignored_duplicate import IgnoredDuplicateGroup
 from app.models.itad import ItadPriceCache
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.models.nintendo import NintendoPriceCache
@@ -30,7 +31,11 @@ def _seed(db_session):
 
 
 def test_reset_deletes_games_and_sync_caches(db_session):
-    _seed(db_session)
+    game = _seed(db_session)
+    # A dismissed duplicate group for the same game — a full reset clears the
+    # dismissal too, so the duplicate reappears on the next scan by design.
+    db_session.add(IgnoredDuplicateGroup(game_id=game.id, status=LibraryStatus.OWNED))
+    db_session.commit()
 
     result = database_reset_service.reset_database(db_session)
 
@@ -40,6 +45,7 @@ def test_reset_deletes_games_and_sync_caches(db_session):
     assert db_session.scalars(select(LibraryItem)).all() == []
     assert db_session.scalars(select(PlayniteLibraryEntry)).all() == []
     assert db_session.scalars(select(SteamLibraryEntry)).all() == []
+    assert db_session.scalars(select(IgnoredDuplicateGroup)).all() == []
 
 
 def test_reset_empty_database_is_noop(db_session):

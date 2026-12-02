@@ -1606,3 +1606,21 @@ def test_a_local_player_count_set_by_hand_wins_over_igdb_and_other_sources(auth_
 def test_a_local_player_count_must_be_sensible(auth_client, seed_game):
     assert auth_client.put(f"/api/games/{seed_game.id}/local-players", json={"localPlayers": 0}).status_code == 422
     assert auth_client.put("/api/games/999999/local-players", json={"localPlayers": 2}).status_code == 404
+
+
+def test_delete_game_nulls_display_parent_links(auth_client, db_session, seed_game):
+    # A game shown under the deleted game loses its display parent instead of
+    # pointing at a deleted row — same treatment as the store entry links.
+    child = Game(
+        igdb_id=2003,
+        name="Display Child",
+        category=GameCategory.MAIN_GAME,
+        display_parent_game_id=seed_game.id,
+    )
+    db_session.add(child)
+    db_session.commit()
+
+    response = auth_client.delete(f"/api/games/{seed_game.id}")
+
+    assert response.status_code == 204
+    assert db_session.get(Game, child.id).display_parent_game_id is None

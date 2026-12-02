@@ -6,6 +6,7 @@ from app.core.config import Settings
 from app.services import igdb_client as igdb_client_module
 from app.services.cache import InMemoryTTLCache
 from app.services.igdb_client import (
+    EXTERNAL_SOURCE_STEAM,
     IGDB_API_BASE,
     IGDB_TOKEN_URL,
     IGDBClient,
@@ -71,7 +72,7 @@ async def test_search_games_attaches_batched_covers():
 
 
 @respx.mock
-async def test_get_igdb_id_for_steam_appid_returns_the_matched_game_id():
+async def test_get_igdb_id_for_external_with_steam_source_returns_the_matched_game_id():
     respx.post(IGDB_TOKEN_URL).mock(return_value=TOKEN_RESPONSE)
     respx.post(f"{IGDB_API_BASE}/external_games").mock(
         return_value=httpx.Response(
@@ -88,23 +89,23 @@ async def test_get_igdb_id_for_steam_appid_returns_the_matched_game_id():
         )
     )
 
-    igdb_id = await make_client().get_igdb_id_for_steam_appid(220)
+    igdb_id = await make_client().get_igdb_id_for_external(EXTERNAL_SOURCE_STEAM, "220")
 
     assert igdb_id == 233
 
 
 @respx.mock
-async def test_get_igdb_id_for_steam_appid_returns_none_when_unmatched():
+async def test_get_igdb_id_for_external_with_steam_source_returns_none_when_unmatched():
     respx.post(IGDB_TOKEN_URL).mock(return_value=TOKEN_RESPONSE)
     respx.post(f"{IGDB_API_BASE}/external_games").mock(return_value=httpx.Response(200, json=[]))
 
-    igdb_id = await make_client().get_igdb_id_for_steam_appid(999999999)
+    igdb_id = await make_client().get_igdb_id_for_external(EXTERNAL_SOURCE_STEAM, "999999999")
 
     assert igdb_id is None
 
 
 @respx.mock
-async def test_get_igdb_ids_for_steam_appids_batches_into_one_query():
+async def test_get_igdb_ids_for_external_with_steam_source_batches_into_one_query():
     respx.post(IGDB_TOKEN_URL).mock(return_value=TOKEN_RESPONSE)
     external_route = respx.post(f"{IGDB_API_BASE}/external_games").mock(
         return_value=httpx.Response(
@@ -117,18 +118,18 @@ async def test_get_igdb_ids_for_steam_appids_batches_into_one_query():
         )
     )
 
-    resolved = await make_client().get_igdb_ids_for_steam_appids([220, 730, 999999999])
+    resolved = await make_client().get_igdb_ids_for_external(EXTERNAL_SOURCE_STEAM, [220, 730, 999999999])
 
     assert external_route.call_count == 1
     assert resolved == {220: 233, 730: 70}
 
 
 @respx.mock
-async def test_get_igdb_ids_for_steam_appids_skips_the_request_when_empty():
+async def test_get_igdb_ids_for_external_with_steam_source_skips_the_request_when_empty():
     respx.post(IGDB_TOKEN_URL).mock(return_value=TOKEN_RESPONSE)
     external_route = respx.post(f"{IGDB_API_BASE}/external_games").mock(return_value=httpx.Response(200, json=[]))
 
-    assert await make_client().get_igdb_ids_for_steam_appids([]) == {}
+    assert await make_client().get_igdb_ids_for_external(EXTERNAL_SOURCE_STEAM, []) == {}
     assert external_route.call_count == 0
 
 

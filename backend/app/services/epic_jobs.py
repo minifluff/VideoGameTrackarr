@@ -6,8 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.system import User
-from app.repositories import epic_repository, game_repository
-from app.services import epic_service, game_service
+from app.repositories import epic_repository
+from app.services import epic_service, store_import
 from app.services.epic_client import EpicNotConnectedError, EpicOwnedGame
 from app.services.igdb_client import (
     EPIC_LOOKUP_BATCH_SIZE,
@@ -234,11 +234,7 @@ def _batches(games: list[EpicOwnedGame]) -> list[list[EpicOwnedGame]]:
 async def _local_game_id(db: Session, igdb_client: IGDBClient, igdb_id: int) -> int:
     """The local game for an IGDB id, importing it first when VGT doesn't have it yet. Only a
     real import is paced."""
-    game = game_repository.get_game_by_igdb_id(db, igdb_id)
-    if game is None:
-        await asyncio.sleep(_PACE_DELAY_SECONDS)
-        game = (await game_service.import_game_from_igdb(db, igdb_client, igdb_id)).game
-    return game.id
+    return await store_import.match_to_igdb(db, igdb_client, igdb_id, pace_before_import=_PACE_DELAY_SECONDS)
 
 
 DEFINITION_EPIC_IMPORT = JobDefinition(id=JOB_EPIC_IMPORT, run=run, listed=False)

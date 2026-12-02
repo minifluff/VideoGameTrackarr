@@ -40,8 +40,13 @@ _BROWSABLE_GAME_TYPES = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)
 # searching for it directly, not a side effect of adding something else.
 _HIERARCHICAL_ADDON_GAME_TYPES = (1, 2, 13)
 
-# IGDB's external_game_source ids for the stores this app reads (Steam is 1, see
-# get_igdb_id_for_steam_appid; GOG is 5 per the IGDB docs' External Game Enums).
+# IGDB's external_game_source ids for the stores this app reads (per the IGDB docs'
+# External Game Enums). Steam is 1 — confirmed via a live query (2026-08-29): IGDB's
+# older documented `category` enum field is no longer populated on current rows,
+# `external_game_source` is what's actually set today (verified against two known
+# AppIDs — 220/Half-Life 2 and 730/CS:GO — both returning a store.steampowered.com
+# url with external_game_source=1).
+EXTERNAL_SOURCE_STEAM = 1
 EXTERNAL_SOURCE_GOG = 5
 # Epic Games Store is 26 — no collision with GOG's 5.
 EXTERNAL_SOURCE_EPIC = 26
@@ -149,7 +154,7 @@ GAME_FIELDS = (
     # separate request, same free-ride-on-the-existing-query treatment as every other
     # relation above. Deliberately the `websites` relation, not `external_games`:
     # external_games only ever carries Steam/Xbox/PlayStation for a handful of source ids
-    # (see get_igdb_id_for_steam_appid's comment) and is frequently missing entirely for
+    # (see the EXTERNAL_SOURCE_STEAM comment) and is frequently missing entirely for
     # addons/DLC even when a game has one; `websites` is IGDB's richer, per-storefront-typed
     # list (it's what actually powers the store icons shown on a game's own igdb.com page)
     # and reliably has entries — including Nintendo, which external_games never had at all —
@@ -558,40 +563,6 @@ class IGDBClient:
         _normalize_nested_image_urls(addons)
         return addons
 
-    async def get_igdb_id_for_steam_appid(self, steam_app_id: int) -> int | None:
-        """Matches a Steam AppID to an IGDB game id via the external_games endpoint.
-        external_game_source = 1 is Steam — confirmed via a live query (2026-08-29):
-        IGDB's older documented `category` enum field is no longer populated on current
-        rows, `external_game_source` is what's actually set today (verified against two
-        known AppIDs — 220/Half-Life 2 and 730/CS:GO — both returning a
-        store.steampowered.com url with external_game_source=1)."""
-        headers = await self._auth_headers()
-        escaped_appid = _escape_apicalypse_string(str(steam_app_id))
-        body = f'fields game;\nwhere uid = "{escaped_appid}" & external_game_source = 1;\nlimit 1;'
-        response = await self._request("POST", f"{IGDB_API_BASE}/external_games", headers=headers, content=body)
-        matches = response.json()
-        return matches[0]["game"] if matches and "game" in matches[0] else None
-
-    async def get_igdb_ids_for_steam_appids(self, steam_app_ids: list[int]) -> dict[int, int]:
-        """The batched form of get_igdb_id_for_steam_appid: one external_games query for
-        the whole list (Apicalypse accepts a uid tuple), instead of one query per game.
-        Rows with no game are dropped — the caller treats an absent id as unmatched."""
-        if not steam_app_ids:
-            return {}
-        headers = await self._auth_headers()
-        uid_list = ", ".join(f'"{_escape_apicalypse_string(str(app_id))}"' for app_id in steam_app_ids)
-        body = (
-            "fields game, uid;\n"
-            f"where uid = ({uid_list}) & external_game_source = 1;\n"
-            f"limit {len(steam_app_ids)};"
-        )
-        response = await self._request("POST", f"{IGDB_API_BASE}/external_games", headers=headers, content=body)
-        return {
-            int(row["uid"]): row["game"]
-            for row in response.json()
-            if "game" in row and "uid" in row and str(row["uid"]).isdigit()
-        }
-
     async def get_igdb_ids_for_epic_uids(self, uids: list[str]) -> dict[str, int]:
         """Epic ids -> IGDB game ids in one external_games query, like the GOG lookup above.
         IGDB files an Epic Games Store game (external_game_source 26) under its store offer id
@@ -663,9 +634,9 @@ class IGDBClient:
         return {key: next(iter(ids)) for key, ids in games.items() if len(ids) == 1}
 
     async def get_igdb_id_for_external(self, source: int, uid: str) -> int | None:
-        """Matches a store's own id to an IGDB game id via external_games, like
-        get_igdb_id_for_steam_appid but for any store: EXTERNAL_SOURCE_GOG (a GOG
-        product id) or EXTERNAL_SOURCE_EPIC (a catalog item id)."""
+        """Matches a store's own id to an IGDB game id via external_games:
+        EXTERNAL_SOURCE_STEAM (a Steam AppID), EXTERNAL_SOURCE_GOG (a GOG product id)
+        or EXTERNAL_SOURCE_EPIC (a catalog item id)."""
         headers = await self._auth_headers()
         escaped_uid = _escape_apicalypse_string(uid)
         body = f'fields game;\nwhere uid = "{escaped_uid}" & external_game_source = {source};\nlimit 1;'

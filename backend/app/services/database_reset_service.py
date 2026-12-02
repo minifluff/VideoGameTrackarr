@@ -21,6 +21,7 @@ from app.models.catalog import (
 )
 from app.models.epic import EpicLibraryEntry
 from app.models.gog import GogDownload, GogLibraryEntry, GogWishlistEntry
+from app.models.ignored_duplicate import IgnoredDuplicateGroup
 from app.models.itad import ItadPriceCache
 from app.models.library import (
     GameGuide,
@@ -96,6 +97,9 @@ def reset_database(db: Session) -> dict[str, int]:
         db.execute(delete(Game).where(Game.id.in_(game_ids)))
 
     # Reset the sync tools: clear their scan/match caches so a fresh import works.
+    # Dismissed duplicate groups go too — a full reset means previously-dismissed
+    # duplicates reappear on the next scan, by design, not by accident.
+    db.execute(delete(IgnoredDuplicateGroup))
     db.execute(delete(PlayniteLibraryEntry))
     db.execute(delete(SteamLibraryEntry))
     db.execute(delete(SteamWishlistEntry))

@@ -812,3 +812,24 @@ def test_change_igdb_link_conflict_when_same_game(auth_client, db_session, igdb_
     response = auth_client.post(f"/api/games/{game.id}/change-igdb-link", json={"igdbId": 1111})
 
     assert response.status_code == 409
+
+
+def test_merge_into_igdb_repoints_display_parent_links(auth_client, db_session, seed_game):
+    # Same dangling-pointer class as the store entries: a game shown under the source
+    # (a standalone spinoff, a mod) is shown under the target after the merge.
+    manual_game = Game(name="Custom Duplicate", category=None)
+    db_session.add(manual_game)
+    db_session.commit()
+    child = Game(
+        igdb_id=3003,
+        name="Display Child",
+        category=GameCategory.MAIN_GAME,
+        display_parent_game_id=manual_game.id,
+    )
+    db_session.add(child)
+    db_session.commit()
+
+    response = auth_client.post(f"/api/games/{manual_game.id}/merge-into-igdb", json={"igdbId": seed_game.igdb_id})
+
+    assert response.status_code == 200
+    assert db_session.get(Game, child.id).display_parent_game_id == seed_game.id

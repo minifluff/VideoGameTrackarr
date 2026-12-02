@@ -138,10 +138,10 @@ def _steam_owned(monkeypatch, games):
 
 
 def _steam_igdb(monkeypatch, mapping):
-    async def fake_get_igdb_ids(self, steam_app_ids):
+    async def fake_get_igdb_ids(self, source, steam_app_ids):
         return {app_id: mapping[app_id] for app_id in steam_app_ids if app_id in mapping}
 
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
 
 def test_steam_import_links_a_lone_manual_game(db_session, test_user, monkeypatch):
@@ -205,14 +205,14 @@ def test_steam_import_skips_the_name_fallback_when_the_igdb_lookup_fails(db_sess
     _configure_steam(monkeypatch, test_user, db_session)
     _steam_owned(monkeypatch, [SteamOwnedGame(app_id=1145360, name="Hades", playtime_minutes=0, last_played_at=None)])
 
-    async def failing_batch(self, steam_app_ids):
+    async def failing_batch(self, source, steam_app_ids):
         raise RuntimeError("IGDB is down")
 
-    async def failing_single(self, steam_app_id):
+    async def failing_single(self, source, steam_app_id):
         raise RuntimeError("IGDB is down")
 
-    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", failing_batch)
-    monkeypatch.setattr(IGDBClient, "get_igdb_id_for_steam_appid", failing_single)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", failing_batch)
+    monkeypatch.setattr(IGDBClient, "get_igdb_id_for_external", failing_single)
 
     result = steam_jobs.run(lambda: db_session)
 

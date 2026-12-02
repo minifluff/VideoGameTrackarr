@@ -1052,6 +1052,11 @@ def merge_game(db: Session, source: Game, target: Game) -> None:
     db.execute(update(GameGuide).where(GameGuide.game_id == source.id).values(game_id=target.id))
     db.execute(update(GameTag).where(GameTag.game_id == source.id).values(game_id=target.id))
     db.execute(update(Game).where(Game.parent_game_id == source.id).values(parent_game_id=target.id))
+    # Display-only links follow the same way: a game shown under the source (a
+    # standalone spinoff, a mod) is shown under the target after the merge.
+    db.execute(
+        update(Game).where(Game.display_parent_game_id == source.id).values(display_parent_game_id=target.id)
+    )
     # A store-sync match follows the game: several entries may point at one game
     # (Epic's per-platform listings of a single title), so every source entry
     # moves to the target — Epic, Steam (owned and wishlist), GOG (owned and
@@ -1159,6 +1164,9 @@ def delete_game_with_addons(db: Session, game: Game) -> list[str]:
     db.execute(update(GogLibraryEntry).where(GogLibraryEntry.game_id.in_(game_ids)).values(game_id=None))
     db.execute(update(GogWishlistEntry).where(GogWishlistEntry.game_id.in_(game_ids)).values(game_id=None))
     db.execute(update(PlayniteLibraryEntry).where(PlayniteLibraryEntry.game_id.in_(game_ids)).values(game_id=None))
+    # Display-only links are unlinked the same way: a game shown under a deleted
+    # game loses its display parent instead of pointing at a deleted row.
+    db.execute(update(Game).where(Game.display_parent_game_id.in_(game_ids)).values(display_parent_game_id=None))
     db.execute(delete(Game).where(Game.id.in_(game_ids)))
     return rom_filenames
 
