@@ -1,5 +1,8 @@
+from typing import Any
+
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, aliased, joinedload
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.catalog import Game, GameCategory
 from app.models.hardware import Accessory, AccessoryDeviceLink, UserAccessory, UserDevice
@@ -35,6 +38,35 @@ def find_duplicate_library_items(db: Session) -> list[list[LibraryItem]]:
         groups.setdefault(key, []).append(item)
     ignored = ignored_duplicate_keys(db)
     return [group for group in groups.values() if len(group) > 1 and _duplicate_group_key(group[0]) not in ignored]
+
+
+def count_duplicate_library_items(db: Session) -> int:
+    """How many duplicate groups there are — the same number
+    len(find_duplicate_library_items(db)) returns, without fetching the rows.
+    SQL GROUP BY treats two NULLs as the same group (unlike `=`), so it
+    matches the Python grouping's NULL handling; ignored groups are excluded
+    afterwards, same as the list."""
+    group_keys = db.execute(
+        select(
+            LibraryItem.game_id,
+            LibraryItem.status,
+            LibraryItem.platform_id,
+            LibraryItem.region_id,
+            LibraryItem.format,
+            LibraryItem.edition,
+        )
+        .group_by(
+            LibraryItem.game_id,
+            LibraryItem.status,
+            LibraryItem.platform_id,
+            LibraryItem.region_id,
+            LibraryItem.format,
+            LibraryItem.edition,
+        )
+        .having(func.count() > 1)
+    ).all()
+    ignored = ignored_duplicate_keys(db)
+    return sum(1 for key in group_keys if tuple(key) not in ignored)
 
 
 def _duplicate_group_key(item: LibraryItem) -> tuple:
@@ -104,6 +136,38 @@ def unignore_duplicate_group(db: Session, ignored_id: int) -> bool:
     return True
 
 
+def _missing_addons_join() -> tuple[Any, Any, list[ColumnElement[bool]]]:
+    """The missing-addons join, shared by the list and the count: an owned
+    top-level game joined to its unowned DLC-like addons. Returns the Addon
+    alias, the addon-wishlisted exists() (a selected column for the list),
+    and the shared WHERE predicates."""
+    Addon = aliased(Game)
+    addon_owned = exists().where(LibraryItem.game_id == Addon.id, LibraryItem.status == LibraryStatus.OWNED)
+    addon_wishlisted = exists().where(LibraryItem.game_id == Addon.id, LibraryItem.status == LibraryStatus.WISHLIST)
+    game_owned = exists().where(LibraryItem.game_id == Game.id, LibraryItem.status == LibraryStatus.OWNED)
+    predicates = [
+        Game.parent_game_id.is_(None),
+        game_owned,
+        ~addon_owned,
+        Addon.category.in_(_DLC_LIKE_CATEGORIES),
+    ]
+    return Addon, addon_wishlisted, predicates
+
+
+def count_missing_addons(db: Session) -> int:
+    """How many parent games have missing addons — the same number
+    len(find_missing_addons(db)) returns, without fetching the rows."""
+    Addon, _, predicates = _missing_addons_join()
+    return (
+        db.scalar(
+            select(func.count(func.distinct(Game.id)))
+            .join(Addon, Addon.parent_game_id == Game.id)
+            .where(*predicates)
+        )
+        or 0
+    )
+
+
 def find_missing_addons(
     db: Session,
     search: str | None = None,
@@ -164,20 +228,12 @@ def find_missing_addons(
     follows the same rule: it filters on the owned parent's own LibraryItem, same as formats/
     storefronts already do here — an addon is never itself owned (that's the whole premise of
     "missing"), so there's no Addon-level copy to check it against."""
-    Addon = aliased(Game)
-    addon_owned = exists().where(LibraryItem.game_id == Addon.id, LibraryItem.status == LibraryStatus.OWNED)
-    addon_wishlisted = exists().where(LibraryItem.game_id == Addon.id, LibraryItem.status == LibraryStatus.WISHLIST)
-    game_owned = exists().where(LibraryItem.game_id == Game.id, LibraryItem.status == LibraryStatus.OWNED)
+    Addon, addon_wishlisted, predicates = _missing_addons_join()
 
     stmt = (
         select(Game, Addon, addon_wishlisted)
         .join(Addon, Addon.parent_game_id == Game.id)
-        .where(
-            Game.parent_game_id.is_(None),
-            game_owned,
-            ~addon_owned,
-            Addon.category.in_(_DLC_LIKE_CATEGORIES),
-        )
+        .where(*predicates)
     )
     stmt = _apply_optional_game_filters(
         stmt,
@@ -241,13 +297,11 @@ def find_missing_addons(
     return [grouped[game_id] for game_id in order]
 
 
-def find_accessories_without_owned_hardware(db: Session) -> list[AccessoryWithStatus]:
-    """Owned accessories where none of their linked devices (AccessoryDeviceLink — the
-    specific-device link, not just platform compatibility) are themselves owned, including
-    accessories with no linked devices at all. No .correlate() needed here despite the
-    nested exists(): the outer query's FROM is Accessory alone, and neither
-    AccessoryDeviceLink nor UserDevice (referenced inside has_owned_linked_device) appear in
-    it, so SQLAlchemy's auto-correlation already does the right thing."""
+def _orphaned_accessory_predicates() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    """The orphaned-accessory predicates, shared by the list and the count:
+    an owned accessory whose linked devices (AccessoryDeviceLink — the
+    specific-device link, not just platform compatibility) are none of them
+    owned, including accessories with no linked devices at all."""
     owned_exists = exists().where(
         UserAccessory.accessory_id == Accessory.id, UserAccessory.status == LibraryStatus.OWNED
     )
@@ -256,6 +310,32 @@ def find_accessories_without_owned_hardware(db: Session) -> list[AccessoryWithSt
         AccessoryDeviceLink.device_id == UserDevice.device_id,
         UserDevice.status == LibraryStatus.OWNED,
     )
+    return owned_exists, has_owned_linked_device
+
+
+def count_accessories_without_owned_hardware(db: Session) -> int:
+    """How many orphaned accessories there are — the same number
+    len(find_accessories_without_owned_hardware(db)) returns, without
+    fetching the rows."""
+    owned_exists, has_owned_linked_device = _orphaned_accessory_predicates()
+    return (
+        db.scalar(
+            select(func.count(func.distinct(Accessory.id))).where(
+                owned_exists, ~has_owned_linked_device
+            )
+        )
+        or 0
+    )
+
+
+def find_accessories_without_owned_hardware(db: Session) -> list[AccessoryWithStatus]:
+    """Owned accessories where none of their linked devices (AccessoryDeviceLink — the
+    specific-device link, not just platform compatibility) are themselves owned, including
+    accessories with no linked devices at all. No .correlate() needed here despite the
+    nested exists(): the outer query's FROM is Accessory alone, and neither
+    AccessoryDeviceLink nor UserDevice (referenced inside has_owned_linked_device) appear in
+    it, so SQLAlchemy's auto-correlation already does the right thing."""
+    owned_exists, has_owned_linked_device = _orphaned_accessory_predicates()
 
     wishlisted_exists = exists().where(
         UserAccessory.accessory_id == Accessory.id, UserAccessory.status == LibraryStatus.WISHLIST

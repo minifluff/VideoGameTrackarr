@@ -8,7 +8,7 @@ from app.models.ignored_duplicate import IgnoredDuplicateGroup
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.repositories import insight_repository
 from app.repositories.accessory_repository import AccessoryWithStatus
-from app.services import itad_service, platprices_service
+from app.services import itad_service, nintendo_service, platprices_service
 
 
 def find_duplicate_library_items(db: Session) -> list[list[LibraryItem]]:
@@ -41,6 +41,26 @@ def find_missing_addons(db: Session, **filters: Any) -> list[tuple[Game, list[tu
 
 def find_accessories_without_owned_hardware(db: Session) -> list[AccessoryWithStatus]:
     return insight_repository.find_accessories_without_owned_hardware(db)
+
+
+def get_attention_counts(db: Session) -> dict[str, int]:
+    """The four Insights attention tiles' counts, without fetching the full
+    lists behind them (missing addons, duplicate groups, orphaned
+    accessories, on-sale items). Each count equals the corresponding list
+    endpoint's length. The on-sale count still runs the three provider
+    queries (those rows carry no cheaper count), so it is the same cost as
+    the list endpoint today — the saving is the missing-addons/duplicates/
+    orphans lists no longer being fetched just for their lengths."""
+    return {
+        "missing_addons": insight_repository.count_missing_addons(db),
+        "duplicates": insight_repository.count_duplicate_library_items(db),
+        "orphans": insight_repository.count_accessories_without_owned_hardware(db),
+        "on_sale": (
+            len(itad_service.list_on_sale_items(db))
+            + len(platprices_service.list_on_sale_items(db))
+            + len(nintendo_service.list_on_sale_items(db))
+        ),
+    }
 
 
 # Sale data only changes when prices sync, but get_on_sale_game_ids is called on

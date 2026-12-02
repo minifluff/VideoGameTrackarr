@@ -18,9 +18,8 @@ import { toast } from "react-toastify";
 import type { GameSummary, RecentlyAddedHardwareItem } from "../api/types";
 import { useDashboardStats, useReleaseCalendar } from "../hooks/useDashboard";
 import { useEvents } from "../hooks/useEvents";
-import { useGames } from "../hooks/useGames";
 import { useHardwareStats } from "../hooks/useHardwareStats";
-import { useAccessoriesWithoutOwnedHardware, useDuplicateLibraryItems, useMissingAddons, useOnSale } from "../hooks/useInsights";
+import { useAttentionCounts, useOnSale } from "../hooks/useInsights";
 import { useOverviewLayout, type OverviewSection, type OverviewSectionKey } from "../hooks/useOverviewLayout";
 import { useShareLink } from "../hooks/useShareLink";
 import { useCurrency } from "../theme/CurrencyProvider";
@@ -67,10 +66,10 @@ const DashboardPage = () => {
   const { data: hardwareStats, isLoading: hardwareStatsLoading } = useHardwareStats();
   const { data: releases, isLoading: releasesLoading } = useReleaseCalendar();
   const { data: onSaleItems, isLoading: onSaleLoading } = useOnSale();
-  const { data: playing } = useGames({ playStatuses: ["playing"] });
-  const { data: missingAddons } = useMissingAddons();
-  const { data: duplicates } = useDuplicateLibraryItems();
-  const { data: orphans } = useAccessoriesWithoutOwnedHardware();
+  // The attention tiles only render the counts, so they read the light
+  // attention-counts query instead of the four full lists; Now Playing
+  // comes from the stats payload instead of the whole games list.
+  const { data: attentionCounts } = useAttentionCounts();
   const { data: events } = useEvents();
   const { data: shareToken } = useShareLink();
   const { layout, cardSize, save: saveLayout, userLoading } = useOverviewLayout();
@@ -197,9 +196,9 @@ const DashboardPage = () => {
   };
 
   const attention = [
-    { key: "missingAddons", label: t("nav.missingAddons"), value: missingAddons?.length, to: "/insights/missing-addons" },
-    { key: "duplicates", label: t("overview.attention.duplicates"), value: duplicates?.length, to: "/insights/duplicates" },
-    { key: "orphans", label: t("overview.attention.orphans"), value: orphans?.length, to: "/insights/orphaned-accessories" },
+    { key: "missingAddons", label: t("nav.missingAddons"), value: attentionCounts?.missingAddons, to: "/insights/missing-addons" },
+    { key: "duplicates", label: t("overview.attention.duplicates"), value: attentionCounts?.duplicates, to: "/insights/duplicates" },
+    { key: "orphans", label: t("overview.attention.orphans"), value: attentionCounts?.orphans, to: "/insights/orphaned-accessories" },
   ];
 
   // The Wishlisted Games row's Physical filter — passed as the carousel's
@@ -295,11 +294,11 @@ const DashboardPage = () => {
     ) : null,
     // Every row of cards is a CardCarousel: < and > page through it, with no scrollbar
     // (upstream 2.4.3's Overview change, adapted to this dashboard's own carousel).
-    nowPlaying: playing?.length ? (
+    nowPlaying: stats?.nowPlaying.length ? (
       <CardCarousel
         id="now-playing"
         title={t("overview.nowPlaying")}
-        items={playing}
+        items={stats.nowPlaying}
         getItemKey={(game) => game.id}
         renderItem={gameCard}
         cardSize={cardSize}
@@ -354,9 +353,10 @@ const DashboardPage = () => {
     wishlistedGames: (() => {
       const wishlistedGames = stats?.wishlistedGames ?? [];
       if (wishlistedGames.length === 0) return null;
-      const visibleGames = physicalOnly
-        ? wishlistedGames.filter((game) => game.formats.includes("physical"))
-        : wishlistedGames;
+      // The Physical list is the server's own newest-physical cut — it
+      // reaches past the newest 40 overall, which filtering the capped
+      // overall list could not.
+      const visibleGames = physicalOnly ? stats?.wishlistedPhysicalGames ?? [] : wishlistedGames;
       // The filter can empty the row — the section stays, checkbox and all,
       // so it can be unchecked again instead of vanishing with it.
       if (visibleGames.length === 0) {

@@ -1,15 +1,14 @@
-from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.catalog import Game, GameGenre, Genre, Platform
 from app.models.hardware import Accessory, Device, HardwareReferenceEntry
-from app.models.library import GameProgress, LibraryItem, LibraryStatus, PlayStatus
+from app.models.library import GameProgress, LibraryItem, LibraryStatus, MediaFormat, PlayStatus
 from app.repositories.accessory_repository import _STATUS_COLUMNS as _ACCESSORY_STATUS_COLUMNS
 from app.repositories.accessory_repository import AccessoryWithStatus
 from app.repositories.accessory_repository import _owned_exists as _accessory_owned_exists
@@ -36,6 +35,11 @@ RECENT_LIMIT = 20
 # already had their moment on the dashboard.
 RECENT_ADDED_DAYS = 14
 BREAKDOWN_LIMIT = 10
+# The Wishlisted Games carousel is a horizontal strip, not a full list — it
+# only ever shows the newest few dozen, with a View all link to the full
+# wishlist page. Capping the rows (and the formats lookup below) keeps the
+# stats payload small for a large wishlist.
+WISHLISTED_LIMIT = 40
 
 
 def _is_missing_game(game_id_column: ColumnElement[int]) -> ColumnElement[bool]:
@@ -67,7 +71,16 @@ class DashboardStatsData:
     format_breakdown: list[NamedCount]
     recently_added: list[GameWithStatus]
     recently_played: list[GameWithStatus]
+    # The Now Playing strip, fed by the stats payload instead of the whole
+    # games list (see list_now_playing): the same games, in the same order,
+    # as GET /api/games?playStatus=playing.
+    now_playing: list[GameWithStatus]
     wishlisted_games: list[GameWithStatus]
+    # The Physical-filtered twin of wishlisted_games (newest physical
+    # wishlist copies first, same cap): the carousel's Physical checkbox
+    # reads this list directly, so filtering still reaches past the newest
+    # 40 overall instead of only the physical copies among them.
+    wishlisted_physical_games: list[GameWithStatus]
     # Formats of each wishlisted game's wishlist copies only — drives the
     # dashboard row's Physical filter. Kept out of the shared summary
     # payload (see _store_url_fields): this list is the only consumer.
@@ -117,19 +130,23 @@ def get_stats(db: Session) -> DashboardStatsData:
 
     # Counted per-game via the same derived-priority status as _play_status_subquery, not a
     # raw GROUP BY over game_progress rows — a game with progress on multiple platforms must
-    # count once (under its one representative status), not once per platform. A game with
-    # no progress row at all (subquery yields NULL) counts as PlayStatus.NONE, matching
-    # game_progress_from_orm's default for an unset game.
-    derived_status_counts = Counter(
-        (status or PlayStatus.NONE)
-        for (status,) in db.execute(
-            select(_play_status_subquery(Game.id)).where(
+    # count once (under its one representative status), not once per platform. Grouping by
+    # the subquery itself (rather than selecting it once per game and counting in Python)
+    # returns one row per status. A game with no progress row at all (subquery yields NULL)
+    # counts as PlayStatus.NONE, matching game_progress_from_orm's default for an unset game.
+    status_sq = _play_status_subquery(Game.id)
+    derived_status_counts = {
+        (status or PlayStatus.NONE): count
+        for status, count in db.execute(
+            select(status_sq, func.count())
+            .where(
                 Game.parent_game_id.is_(None),
                 _is_browsable_game(Game.category),
                 ~_is_missing_game(Game.id),
             )
+            .group_by(status_sq)
         )
-    )
+    }
     play_status_breakdown = {status.value: count for status, count in derived_status_counts.items()}
 
     platform_breakdown = [
@@ -220,33 +237,30 @@ def get_stats(db: Session) -> DashboardStatsData:
     )
     recently_played = [_row_to_game_with_status(row) for row in db.execute(recently_played_stmt)]
 
-    # The dashboard's Wishlisted Games row: every top-level browsable game
-    # with a wishlist copy, newest added first. Hidden games stay out, the
-    # same as the Games list when Show Hidden is off. The formats come from
-    # a separate small query so the row can filter to physical copies without
-    # the summary payload carrying formats everywhere.
-    wishlisted_stmt = (
-        select(
-            Game,
-            _owned_exists(Game.id),
-            _wishlisted_exists(Game.id),
-            _play_status_subquery(Game.id),
-            _rating_subquery(Game.id),
-        )
-        .where(
-            Game.parent_game_id.is_(None),
-            _is_browsable_game(Game.category),
-            ~_is_missing_game(Game.id),
-            _wishlisted_exists(Game.id),
-            Game.hide_from_public.is_(False),
-        )
-        .order_by(Game.created_at.desc())
-    )
-    wishlisted_games = [_row_to_game_with_status(row) for row in db.execute(wishlisted_stmt)]
+    # The dashboard's Wishlisted Games row: top-level browsable games with a
+    # wishlist copy, newest added first, capped at WISHLISTED_LIMIT — the
+    # carousel only shows a few dozen, and the View all chevron leads to the
+    # full wishlist page. Hidden games stay out, the same as the Games list
+    # when Show Hidden is off. The physical twin (same query plus a physical
+    # wishlist copy) feeds the row's Physical filter, so filtering still
+    # reaches past the newest 40 overall. The formats come from a separate
+    # small query over just the capped ids, so the row can filter to physical
+    # copies without the summary payload carrying formats everywhere.
+    wishlisted_games = [_row_to_game_with_status(row) for row in db.execute(_wishlisted_stmt())]
+    wishlisted_physical_games = [
+        _row_to_game_with_status(row) for row in db.execute(_wishlisted_stmt(physical_only=True))
+    ]
+    wishlisted_ids = {game.game.id for game in wishlisted_games} | {
+        game.game.id for game in wishlisted_physical_games
+    }
     wishlisted_game_formats: dict[int, list[str]] = {}
     for game_id, format in db.execute(
         select(LibraryItem.game_id, LibraryItem.format)
-        .where(LibraryItem.status == LibraryStatus.WISHLIST, LibraryItem.format.is_not(None))
+        .where(
+            LibraryItem.status == LibraryStatus.WISHLIST,
+            LibraryItem.format.is_not(None),
+            LibraryItem.game_id.in_(wishlisted_ids),
+        )
         .distinct()
     ):
         wishlisted_game_formats.setdefault(game_id, []).append(format.value)
@@ -263,9 +277,70 @@ def get_stats(db: Session) -> DashboardStatsData:
         format_breakdown=format_breakdown,
         recently_added=recently_added,
         recently_played=recently_played,
+        now_playing=list_now_playing(db),
         wishlisted_games=wishlisted_games,
+        wishlisted_physical_games=wishlisted_physical_games,
         wishlisted_game_formats=wishlisted_game_formats,
     )
+
+
+def _wishlisted_stmt(physical_only: bool = False):
+    """The Wishlisted Games row's query (newest first, capped): every top-level
+    browsable game with a wishlist copy; with physical_only, only games with a
+    physical wishlist copy. Hidden games stay out either way."""
+    stmt = (
+        select(
+            Game,
+            _owned_exists(Game.id),
+            _wishlisted_exists(Game.id),
+            _play_status_subquery(Game.id),
+            _rating_subquery(Game.id),
+        )
+        .where(
+            Game.parent_game_id.is_(None),
+            _is_browsable_game(Game.category),
+            ~_is_missing_game(Game.id),
+            _wishlisted_exists(Game.id),
+            Game.hide_from_public.is_(False),
+        )
+        .order_by(Game.created_at.desc())
+        .limit(WISHLISTED_LIMIT)
+    )
+    if physical_only:
+        stmt = stmt.where(
+            exists().where(
+                LibraryItem.game_id == Game.id,
+                LibraryItem.status == LibraryStatus.WISHLIST,
+                LibraryItem.format == MediaFormat.PHYSICAL,
+            )
+        )
+    return stmt
+
+
+def list_now_playing(db: Session) -> list[GameWithStatus]:
+    """The dashboard's Now Playing strip: every top-level browsable game with a
+    PLAYING progress row, A-Z. The same set and order as GET /api/games
+    ?playStatus=playing (whose filter matches when *any* platform has the
+    status) — PLAYING is the derived-priority status's top rank, so the
+    representative status is PLAYING exactly when some platform is. No
+    hidden/missing exclusion either, matching that endpoint (the Games list
+    filters hidden games client-side)."""
+    stmt = (
+        select(
+            Game,
+            _owned_exists(Game.id),
+            _wishlisted_exists(Game.id),
+            _play_status_subquery(Game.id),
+            _rating_subquery(Game.id),
+        )
+        .where(
+            Game.parent_game_id.is_(None),
+            _is_browsable_game(Game.category),
+            _play_status_subquery(Game.id) == PlayStatus.PLAYING,
+        )
+        .order_by(Game.name.asc())
+    )
+    return [_row_to_game_with_status(row) for row in db.execute(stmt)]
 
 
 def list_upcoming_releases(db: Session, now: datetime) -> list[GameWithStatus]:

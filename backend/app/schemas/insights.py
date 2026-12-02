@@ -12,6 +12,16 @@ from app.services.nintendo_service import NintendoOnSaleItem
 from app.services.platprices_service import PlatPricesOnSaleItem
 
 
+class AttentionCountsResponse(CamelModel):
+    """The four Insights attention tiles' counts — the same numbers the full
+    list endpoints' lengths give, without fetching the lists."""
+
+    missing_addons: int
+    duplicates: int
+    orphans: int
+    on_sale: int
+
+
 class DuplicateLibraryItemGroupResponse(CamelModel):
     game_id: int
     game_name: str

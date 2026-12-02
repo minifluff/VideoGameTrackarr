@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.api.routes.game_filters import GameFilterParams
 from app.schemas.insights import (
+    AttentionCountsResponse,
     DuplicateLibraryItemGroupResponse,
     IgnoredDuplicateGroupResponse,
     IgnoreDuplicateGroupRequest,
@@ -70,6 +71,13 @@ def list_missing_addons(
 def list_accessories_without_owned_hardware(db: Session = Depends(get_db)) -> list[InsightAccessoryRefResponse]:
     accessories = insight_service.find_accessories_without_owned_hardware(db)
     return [insight_accessory_ref_from_orm(accessory) for accessory in accessories]
+
+
+@router.get("/attention-counts", response_model=AttentionCountsResponse)
+def get_attention_counts(db: Session = Depends(get_db)) -> AttentionCountsResponse:
+    """The four attention tiles' counts, without the full lists behind them
+    (InsightsPage and DashboardPage tiles only render the numbers)."""
+    return AttentionCountsResponse(**insight_service.get_attention_counts(db))
 
 
 @router.get("/on-sale", response_model=list[OnSaleItemResponse])

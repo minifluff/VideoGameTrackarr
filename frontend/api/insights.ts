@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { buildGameFilterParams, type GameListFilters } from "./games";
 import type {
+  AttentionCounts,
   DuplicateLibraryItemGroup,
   IgnoreDuplicateGroupRequest,
   IgnoredDuplicateGroup,
@@ -8,6 +9,11 @@ import type {
   MissingAddonsEntry,
   OnSaleItem,
 } from "./types";
+
+export async function getAttentionCounts(): Promise<AttentionCounts> {
+  const response = await apiClient.get<AttentionCounts>("/api/insights/attention-counts");
+  return response.data;
+}
 
 export async function listDuplicateLibraryItems(): Promise<DuplicateLibraryItemGroup[]> {
   const response = await apiClient.get<DuplicateLibraryItemGroup[]>(

@@ -81,7 +81,10 @@ function statsWithWishlist(games: WishlistedGameSummary[]): DashboardStats {
     formatBreakdown: [],
     recentlyAdded: [],
     recentlyPlayed: [],
+    nowPlaying: [],
     wishlistedGames: games,
+    // The server's physical cut, derived the same way from the fixtures.
+    wishlistedPhysicalGames: games.filter((game) => game.formats.includes("physical")),
   };
 }
 

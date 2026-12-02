@@ -30,7 +30,9 @@ class DashboardStatsResponse(CamelModel):
     format_breakdown: list[NamedCountResponse]
     recently_added: list[GameSummaryResponse]
     recently_played: list[GameSummaryResponse]
+    now_playing: list[GameSummaryResponse]
     wishlisted_games: list[WishlistedGameSummaryResponse]
+    wishlisted_physical_games: list[WishlistedGameSummaryResponse]
 
 
 def dashboard_stats_from_data(
@@ -48,11 +50,18 @@ def dashboard_stats_from_data(
         format_breakdown=[NamedCountResponse(name=f.name, count=f.count) for f in data.format_breakdown],
         recently_added=[game_summary_from_orm(g, on_sale_game_ids) for g in data.recently_added],
         recently_played=[game_summary_from_orm(g, on_sale_game_ids) for g in data.recently_played],
+        now_playing=[game_summary_from_orm(g, on_sale_game_ids) for g in data.now_playing],
         wishlisted_games=[
             wishlisted_game_summary_from_orm(
                 g, data.wishlisted_game_formats.get(g.game.id, []), on_sale_game_ids
             )
             for g in data.wishlisted_games
+        ],
+        wishlisted_physical_games=[
+            wishlisted_game_summary_from_orm(
+                g, data.wishlisted_game_formats.get(g.game.id, []), on_sale_game_ids
+            )
+            for g in data.wishlisted_physical_games
         ],
     )
 

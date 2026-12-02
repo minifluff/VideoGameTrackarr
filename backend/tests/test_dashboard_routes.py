@@ -396,3 +396,138 @@ def test_release_calendar_sorts_games_and_hardware_together_by_date(auth_client,
 
     kinds = [item["kind"] for item in response.json()]
     assert kinds == ["device", "game"]
+
+
+def test_stats_now_playing_lists_playing_games_in_name_order(
+    auth_client, db_session, seed_game, seed_platform, seed_pc_platform
+):
+    # Multi-platform: PLAYING on PS5 + BACKLOG on PC still counts once, as playing.
+    db_session.add(
+        GameProgress(game_id=seed_game.id, platform_id=seed_platform.id, play_status=PlayStatus.PLAYING)
+    )
+    db_session.add(
+        GameProgress(game_id=seed_game.id, platform_id=seed_pc_platform.id, play_status=PlayStatus.BACKLOG)
+    )
+    alpha = Game(igdb_id=1002, name="Alpha", slug="alpha", category=GameCategory.MAIN_GAME)
+    zulu = Game(igdb_id=1003, name="Zulu", slug="zulu", category=GameCategory.MAIN_GAME)
+    backlog_only = Game(igdb_id=1004, name="Mike", slug="mike", category=GameCategory.MAIN_GAME)
+    db_session.add(alpha)
+    db_session.add(zulu)
+    db_session.add(backlog_only)
+    db_session.commit()
+    db_session.add(GameProgress(game_id=alpha.id, platform_id=seed_platform.id, play_status=PlayStatus.PLAYING))
+    db_session.add(GameProgress(game_id=zulu.id, platform_id=seed_platform.id, play_status=PlayStatus.PLAYING))
+    db_session.add(
+        GameProgress(game_id=backlog_only.id, platform_id=seed_platform.id, play_status=PlayStatus.BACKLOG)
+    )
+    db_session.commit()
+
+    body = auth_client.get("/api/dashboard/stats").json()
+
+    # Same games, same A-Z order, as the games list's playStatuses=playing filter.
+    assert [game["name"] for game in body["nowPlaying"]] == ["Alpha", "Test Game", "Zulu"]
+
+
+def test_stats_wishlisted_caps_at_forty_and_keeps_total_count(auth_client, db_session, seed_platform):
+    # Staggered created_at so the newest-first order is deterministic even
+    # though the rows are created in one commit.
+    for index in range(41):
+        game = Game(
+            igdb_id=9200 + index,
+            name=f"Wish {index}",
+            slug=f"wish-{index}",
+            category=GameCategory.MAIN_GAME,
+            created_at=datetime.now(UTC) - timedelta(minutes=41 - index),
+        )
+        db_session.add(game)
+        db_session.flush()
+        db_session.add(
+            LibraryItem(
+                game_id=game.id,
+                platform_id=seed_platform.id,
+                status=LibraryStatus.WISHLIST,
+                format=MediaFormat.DIGITAL,
+            )
+        )
+    db_session.commit()
+
+    body = auth_client.get("/api/dashboard/stats").json()
+
+    assert len(body["wishlistedGames"]) == 40
+    assert body["totalWishlisted"] == 41
+    # The cap keeps the newest 40 (newest first) — the oldest wish drops out.
+    assert [game["name"] for game in body["wishlistedGames"]][0] == "Wish 40"
+    assert "Wish 0" not in [game["name"] for game in body["wishlistedGames"]]
+
+
+def test_stats_wishlisted_physical_games_lists_physical_only(auth_client, db_session, seed_game, seed_platform):
+    db_session.add(
+        LibraryItem(
+            game_id=seed_game.id,
+            platform_id=seed_platform.id,
+            status=LibraryStatus.WISHLIST,
+            format=MediaFormat.PHYSICAL,
+        )
+    )
+    digital_wish = Game(
+        igdb_id=1002, name="Digital Wish", slug="digital-wish", category=GameCategory.MAIN_GAME
+    )
+    hidden_wish = Game(
+        igdb_id=1003,
+        name="Hidden Wish",
+        slug="hidden-wish",
+        category=GameCategory.MAIN_GAME,
+        hide_from_public=True,
+    )
+    db_session.add(digital_wish)
+    db_session.add(hidden_wish)
+    db_session.commit()
+    db_session.add(
+        LibraryItem(
+            game_id=digital_wish.id,
+            platform_id=seed_platform.id,
+            status=LibraryStatus.WISHLIST,
+            format=MediaFormat.DIGITAL,
+        )
+    )
+    db_session.add(
+        LibraryItem(
+            game_id=hidden_wish.id,
+            platform_id=seed_platform.id,
+            status=LibraryStatus.WISHLIST,
+            format=MediaFormat.PHYSICAL,
+        )
+    )
+    db_session.commit()
+
+    body = auth_client.get("/api/dashboard/stats").json()
+
+    assert [game["id"] for game in body["wishlistedPhysicalGames"]] == [seed_game.id]
+    assert {game["id"] for game in body["wishlistedGames"]} == {seed_game.id, digital_wish.id}
+    assert body["wishlistedPhysicalGames"][0]["formats"] == ["physical"]
+
+
+def test_stats_play_status_breakdown_groups_by_representative_status(
+    auth_client, db_session, seed_game, seed_platform, seed_pc_platform
+):
+    # One game with progress on two platforms counts once, under its
+    # representative (highest-priority) status — PLAYING beats COMPLETED.
+    db_session.add(
+        GameProgress(game_id=seed_game.id, platform_id=seed_platform.id, play_status=PlayStatus.PLAYING)
+    )
+    db_session.add(
+        GameProgress(game_id=seed_game.id, platform_id=seed_pc_platform.id, play_status=PlayStatus.COMPLETED)
+    )
+    backlog_game = Game(
+        igdb_id=1002, name="Backlog Game", slug="backlog-game", category=GameCategory.MAIN_GAME
+    )
+    db_session.add(backlog_game)
+    db_session.commit()
+    db_session.add(
+        GameProgress(game_id=backlog_game.id, platform_id=seed_platform.id, play_status=PlayStatus.BACKLOG)
+    )
+    db_session.commit()
+
+    body = auth_client.get("/api/dashboard/stats").json()
+
+    assert body["playStatusBreakdown"] == {"playing": 1, "backlog": 1}

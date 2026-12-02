@@ -971,3 +971,83 @@ def test_ignoring_a_duplicate_group_accepts_the_frontend_camelcase_payload(
     assert response.status_code == 200
     assert response.json()["gameId"] == seed_game.id
     assert auth_client.get("/api/insights/duplicate-library-items").json() == []
+
+
+def test_attention_counts_requires_auth(client):
+    response = client.get("/api/insights/attention-counts")
+
+    assert response.status_code == 401
+
+
+def test_attention_counts_match_the_full_endpoints(
+    auth_client, db_session, seed_game, seed_platform, seed_pc_platform, seed_accessory
+):
+    # One of each: a duplicate group (NULL platform, so the GROUP BY's NULL
+    # handling is exercised too), a missing addon, an orphaned accessory, and
+    # an on-sale wishlisted game.
+    db_session.add(LibraryItem(game_id=seed_game.id, status=LibraryStatus.WISHLIST))
+    db_session.add(LibraryItem(game_id=seed_game.id, status=LibraryStatus.WISHLIST))
+    addon = Game(
+        igdb_id=9001, name="Test Game DLC", category=GameCategory.DLC_ADDON, parent_game_id=seed_game.id
+    )
+    db_session.add(addon)
+    db_session.add(
+        LibraryItem(game_id=seed_game.id, platform_id=seed_platform.id, status=LibraryStatus.OWNED)
+    )
+    db_session.add(UserAccessory(accessory_id=seed_accessory.id, status=LibraryStatus.OWNED))
+    db_session.add(
+        LibraryItem(
+            game_id=seed_game.id,
+            status=LibraryStatus.WISHLIST,
+            target_price=20.0,
+            track_for_sales=True,
+            format=MediaFormat.DIGITAL,
+            platform_id=seed_pc_platform.id,
+        )
+    )
+    db_session.add(
+        ItadPriceCache(
+            game_id=seed_game.id,
+            itad_game_id="itad-1",
+            current_price_amount=14.99,
+            current_price_currency="USD",
+            current_shop_name="GOG",
+            current_cut=40,
+        )
+    )
+    db_session.commit()
+
+    counts = auth_client.get("/api/insights/attention-counts").json()
+
+    assert counts == {"missingAddons": 1, "duplicates": 1, "orphans": 1, "onSale": 1}
+    # The counts are the full endpoints' lengths, not a second definition.
+    assert len(auth_client.get("/api/insights/missing-addons").json()) == counts["missingAddons"]
+    assert len(auth_client.get("/api/insights/duplicate-library-items").json()) == counts["duplicates"]
+    assert (
+        len(auth_client.get("/api/insights/accessories-without-owned-hardware").json())
+        == counts["orphans"]
+    )
+    assert len(auth_client.get("/api/insights/on-sale").json()) == counts["onSale"]
+
+
+def test_attention_counts_excludes_ignored_duplicate_groups(auth_client, db_session, seed_game):
+    db_session.add(LibraryItem(game_id=seed_game.id, status=LibraryStatus.WISHLIST))
+    db_session.add(LibraryItem(game_id=seed_game.id, status=LibraryStatus.WISHLIST))
+    db_session.commit()
+
+    response = auth_client.post(
+        "/api/insights/duplicate-library-items/ignore",
+        json={
+            "gameId": seed_game.id,
+            "status": "wishlist",
+            "platformId": None,
+            "regionId": None,
+            "format": None,
+            "edition": None,
+        },
+    )
+    assert response.status_code == 200
+
+    counts = auth_client.get("/api/insights/attention-counts").json()
+
+    assert counts["duplicates"] == 0

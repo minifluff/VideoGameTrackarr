@@ -513,7 +513,14 @@ export interface DashboardStats {
   formatBreakdown: NamedCount[];
   recentlyAdded: GameSummary[];
   recentlyPlayed: GameSummary[];
+  // The Now Playing strip — same games, same order, as the games list's
+  // playStatuses=playing filter, without fetching the whole library.
+  nowPlaying: GameSummary[];
   wishlistedGames: WishlistedGameSummary[];
+  // The Physical-filtered twin of wishlistedGames (newest physical wishlist
+  // copies first, same cap) — the carousel's Physical checkbox reads this
+  // list directly instead of filtering the capped overall list.
+  wishlistedPhysicalGames: WishlistedGameSummary[];
 }
 
 // A wishlisted game on the dashboard, with the formats of its wishlist
@@ -998,6 +1005,15 @@ export interface OnSaleItem {
   historicalLowAt: string | null;
   targetPrice: number | null;
   isTargetHit: boolean;
+}
+
+// The four Insights attention tiles' counts — the same numbers the full
+// list endpoints' lengths give, without fetching the lists.
+export interface AttentionCounts {
+  missingAddons: number;
+  duplicates: number;
+  orphans: number;
+  onSale: number;
 }
 
 export interface InsightAccessoryRef {

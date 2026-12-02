@@ -1,15 +1,12 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import type { DashboardStats, HardwareStats } from "../../api/types";
+import type { AttentionCounts, DashboardStats, HardwareStats } from "../../api/types";
 import InsightsPage from "../InsightsPage";
 
 let gameStats: DashboardStats | undefined;
 let hardwareStats: HardwareStats | undefined;
-let missingAddons: unknown[] | undefined;
-let duplicates: unknown[] | undefined;
-let orphans: unknown[] | undefined;
-let onSale: unknown[] | undefined;
+let attentionCounts: AttentionCounts | undefined;
 
 vi.mock("../../hooks/useDashboard", () => ({
   useDashboardStats: () => ({ data: gameStats, isLoading: false }),
@@ -28,10 +25,7 @@ vi.mock("../../hooks/useHardwareStats", () => ({
 }));
 
 vi.mock("../../hooks/useInsights", () => ({
-  useMissingAddons: () => ({ data: missingAddons }),
-  useDuplicateLibraryItems: () => ({ data: duplicates }),
-  useAccessoriesWithoutOwnedHardware: () => ({ data: orphans }),
-  useOnSale: () => ({ data: onSale }),
+  useAttentionCounts: () => ({ data: attentionCounts }),
 }));
 
 vi.mock("../../theme/CurrencyProvider", () => ({
@@ -39,7 +33,7 @@ vi.mock("../../theme/CurrencyProvider", () => ({
 }));
 
 describe("InsightsPage", () => {
-  it("shows the More section with the sub-page counts", () => {
+  it("shows the More section with the sub-page counts from the attention-counts query", () => {
     gameStats = {
       totalOwned: 10,
       totalWishlisted: 3,
@@ -52,7 +46,9 @@ describe("InsightsPage", () => {
       formatBreakdown: [],
       recentlyAdded: [],
       recentlyPlayed: [],
+      nowPlaying: [],
       wishlistedGames: [],
+      wishlistedPhysicalGames: [],
     } as DashboardStats;
     hardwareStats = {
       ownedConsoles: 1,
@@ -63,10 +59,7 @@ describe("InsightsPage", () => {
       platformDistribution: [],
       recentlyAdded: [],
     } as HardwareStats;
-    missingAddons = [{}, {}];
-    duplicates = [{}];
-    orphans = [];
-    onSale = [{}, {}, {}];
+    attentionCounts = { missingAddons: 2, duplicates: 1, orphans: 0, onSale: 3 };
 
     render(
       <MemoryRouter>
@@ -77,12 +70,17 @@ describe("InsightsPage", () => {
     expect(screen.getByRole("heading", { name: "Games" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Hardware" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "More insights" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Missing Addons/ })).toHaveAttribute("href", "/insights/missing-addons");
-    expect(screen.getByRole("link", { name: /Duplicates/ })).toHaveAttribute("href", "/insights/duplicates");
-    expect(screen.getByRole("link", { name: /Orphaned Accessories/ })).toHaveAttribute(
-      "href",
-      "/insights/orphaned-accessories"
-    );
-    expect(screen.getByRole("link", { name: /On Sale/ })).toHaveAttribute("href", "/insights/on-sale");
+    const missingAddonsTile = screen.getByRole("link", { name: /Missing Addons/ });
+    expect(missingAddonsTile).toHaveAttribute("href", "/insights/missing-addons");
+    expect(missingAddonsTile.textContent).toContain("2");
+    const duplicatesTile = screen.getByRole("link", { name: /Duplicates/ });
+    expect(duplicatesTile).toHaveAttribute("href", "/insights/duplicates");
+    expect(duplicatesTile.textContent).toContain("1");
+    const orphansTile = screen.getByRole("link", { name: /Orphaned Accessories/ });
+    expect(orphansTile).toHaveAttribute("href", "/insights/orphaned-accessories");
+    expect(orphansTile.textContent).toContain("0");
+    const onSaleTile = screen.getByRole("link", { name: /On Sale/ });
+    expect(onSaleTile).toHaveAttribute("href", "/insights/on-sale");
+    expect(onSaleTile.textContent).toContain("3");
   });
 });

@@ -60,20 +60,23 @@ export function useRestoreBackup() {
 // is open, so an in-progress restore is detected on first load too — not just right after
 // this tab's own restoreBackup call — which is what makes the blocking overlay survive a
 // refresh, a route change, or the tab being closed and reopened mid-restore. While a
-// restore is running the poll stays at 3s; otherwise it backs off to 30s — still fast
-// enough to catch a restore started in another tab, without a 3s request forever.
+// restore is running the poll stays at 3s; otherwise it backs off to 5 minutes — a restore
+// started in another tab needs at most minute-level detection, not a 30s request forever
+// from every open tab. The interval also pauses while the tab is hidden (no
+// refetchIntervalInBackground, so React Query only fetches on each tick while the document
+// is focused) — staleTime 0 still refetches immediately on return, so a restore started
+// elsewhere is caught the moment the tab is visible again.
 export function useRestoreStatus() {
   return useQuery({
     queryKey: restoreStatusQueryKey,
     queryFn: fetchRestoreStatus,
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 3000 : 30000),
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 3000 : 300000),
     // The app's offline persister (offline/queryPersistence.ts) rehydrates queries from
     // IndexedDB on load, and the global default staleTime is 30s — without overriding it
     // here, a page refresh could briefly show a stale cached "idle" (persisted from before
     // this session) instead of immediately refetching real status, letting the blocking
     // overlay flash absent right when it matters most.
     staleTime: 0,
-    refetchIntervalInBackground: true,
   });
 }
 

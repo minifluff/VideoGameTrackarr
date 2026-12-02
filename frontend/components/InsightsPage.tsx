@@ -1,28 +1,22 @@
 import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
-import {
-  useAccessoriesWithoutOwnedHardware,
-  useDuplicateLibraryItems,
-  useMissingAddons,
-  useOnSale,
-} from "../hooks/useInsights";
+import { useAttentionCounts } from "../hooks/useInsights";
 import GameStatsSection from "./GameStatsSection";
 import HardwareStatsSection from "./HardwareStatsSection";
 import { StatTile, TileGrid } from "./Stats";
 
 const InsightsPage = () => {
   const { t } = useTranslation();
-  const { data: missingAddons } = useMissingAddons();
-  const { data: duplicates } = useDuplicateLibraryItems();
-  const { data: orphans } = useAccessoriesWithoutOwnedHardware();
-  const { data: onSale } = useOnSale();
+  // The tiles only render the counts, so they read the light attention-counts
+  // query instead of the four full lists.
+  const { data: attentionCounts } = useAttentionCounts();
 
   const subPages = [
-    { to: "/insights/missing-addons", label: t("nav.missingAddons"), value: missingAddons?.length },
-    { to: "/insights/duplicates", label: t("nav.duplicates"), value: duplicates?.length },
-    { to: "/insights/orphaned-accessories", label: t("nav.orphanedAccessories"), value: orphans?.length },
-    { to: "/insights/on-sale", label: t("nav.onSale"), value: onSale?.length },
+    { to: "/insights/missing-addons", label: t("nav.missingAddons"), value: attentionCounts?.missingAddons },
+    { to: "/insights/duplicates", label: t("nav.duplicates"), value: attentionCounts?.duplicates },
+    { to: "/insights/orphaned-accessories", label: t("nav.orphanedAccessories"), value: attentionCounts?.orphans },
+    { to: "/insights/on-sale", label: t("nav.onSale"), value: attentionCounts?.onSale },
   ];
 
   return (

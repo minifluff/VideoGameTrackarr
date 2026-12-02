@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  getAttentionCounts,
   ignoreDuplicateLibraryItems,
   listAccessoriesWithoutOwnedHardware,
   listDuplicateLibraryItems,
@@ -10,6 +11,15 @@ import {
 } from "../api/insights";
 import type { GameListFilters } from "../api/games";
 import type { IgnoreDuplicateGroupRequest } from "../api/types";
+
+// The four attention tiles' counts only (InsightsPage and DashboardPage
+// render just the numbers) — a light query instead of the four full lists.
+export function useAttentionCounts() {
+  return useQuery({
+    queryKey: ["insights", "attention-counts"],
+    queryFn: getAttentionCounts,
+  });
+}
 
 export function useDuplicateLibraryItems() {
   return useQuery({
@@ -30,6 +40,8 @@ function useInvalidateDuplicateLibraryItems() {
   const queryClient = useQueryClient();
   return () => {
     void queryClient.invalidateQueries({ queryKey: ["insights", "duplicate-library-items"] });
+    // Ignoring/unignoring a duplicate group changes the duplicates tile's count too.
+    void queryClient.invalidateQueries({ queryKey: ["insights", "attention-counts"] });
   };
 }
 
