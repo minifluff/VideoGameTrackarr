@@ -1,4 +1,5 @@
-import { useMemo, type KeyboardEvent, type ReactNode } from "react";
+import { forwardRef, memo, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import CheckIcon from "@mui/icons-material/Check";
 import FavoriteIcon from "@mui/icons-material/Favorite";
 import Box from "@mui/material/Box";
@@ -67,7 +68,7 @@ interface TimelineProps extends RowsProps {
 }
 
 // A row opens its game (or toggles it while selecting) on click, Enter or Space, like a card.
-function rowHandlers(game: GameSummary, { onOpen, selecting, onToggleSelect }: RowsProps) {
+function rowHandlers(game: GameSummary, { onOpen, selecting, onToggleSelect }: Pick<RowsProps, "onOpen" | "selecting" | "onToggleSelect">) {
   const activate = () => (selecting ? onToggleSelect(game.id) : onOpen(game));
   return {
     onClick: activate,
@@ -208,11 +209,134 @@ interface GameTableProps extends RowsProps {
   onSortChange: (sort: GameSortOption) => void;
 }
 
+// Estimated Table row height in px: the 30px-wide cover is 40px tall (3/4 aspect)
+// inside a size="small" cell with py 0.5, so ~48px. Only a first-paint guess — the
+// virtualizer self-corrects via measureElement once real rows have mounted, same as
+// VirtualGameGrid's calibrated estimate.
+const ESTIMATED_TABLE_ROW_HEIGHT = 48;
+
+// The empty set SelectBox gets for an unselected row — a stable identity so the
+// memoized row below doesn't rebuild it per render.
+const EMPTY_SELECTED_IDS: ReadonlySet<number> = new Set();
+
+interface GameTableRowProps {
+  // The row's index in the list — rendered as data-index so the virtualizer's
+  // measureElement can resolve the row back to its item.
+  index: number;
+  game: GameSummary;
+  selecting: boolean;
+  selected: boolean;
+  onOpen: (game: GameSummary) => void;
+  onToggleSelect: (gameId: number) => void;
+}
+
+// One Table row, memoized: a selection toggle changes only the toggled row's
+// `selected` prop (the game objects and both callbacks are stable), so the other
+// mounted rows skip the re-render. forwardRef so the virtualizer can measure the
+// row's real height. Content is identical to the pre-virtualization row.
+const GameTableRow = memo(
+  forwardRef<HTMLTableRowElement, GameTableRowProps>(function GameTableRow(
+    { index, game, selecting, selected, onOpen, onToggleSelect },
+    ref
+  ) {
+    const { t } = useTranslation();
+    return (
+      <TableRow
+        ref={ref}
+        data-index={index}
+        hover
+        selected={selected}
+        aria-label={game.name}
+        {...rowHandlers(game, { onOpen, selecting, onToggleSelect })}
+        sx={{ cursor: "pointer", "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: -2 } }}
+      >
+        {selecting ? (
+          <TableCell padding="checkbox">
+            <SelectBox
+              game={game}
+              selectedIds={selected ? new Set([game.id]) : EMPTY_SELECTED_IDS}
+              onToggleSelect={onToggleSelect}
+            />
+          </TableCell>
+        ) : null}
+        <TableCell sx={{ py: 0.5 }}>
+          <Cover game={game} width={30} />
+        </TableCell>
+        <TableCell sx={{ fontWeight: 600, maxWidth: 360 }}>
+          <Box sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {game.name}
+          </Box>
+        </TableCell>
+        <TableCell>
+          <OwnershipIcons game={game} />
+        </TableCell>
+        <TableCell sx={{ display: { xs: "none", md: "table-cell" }, color: "text.secondary" }}>{categoryLabel(game)}</TableCell>
+        <TableCell sx={{ color: "text.secondary" }}>{getReleaseYear(game.firstReleaseDate) ?? "—"}</TableCell>
+        <TableCell sx={{ display: { xs: "none", sm: "table-cell" } }}>
+          {game.ownedPlatforms.length ? game.ownedPlatforms.join(", ") : "—"}
+        </TableCell>
+        <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+          <PlayStatusChip status={game.playStatus} />
+        </TableCell>
+        <TableCell sx={{ display: { xs: "none", lg: "table-cell" }, color: "text.secondary" }}>
+          {game.rating != null ? t("progress.ratingValue", { rating: game.rating }) : "—"}
+        </TableCell>
+        <TableCell sx={{ display: { xs: "none", md: "table-cell" }, whiteSpace: "nowrap", "& .MuiChip-root + .MuiChip-root": { ml: 0.5 } }}>
+          <StateChips game={game} />
+        </TableCell>
+      </TableRow>
+    );
+  })
+);
+
 // Table view: one dense row per game, every field in its own column. Every column but the
 // cover sorts the list when its header is clicked; clicking it again flips the direction.
+//
+// Virtualized with useWindowVirtualizer (the same window-scroll approach as
+// VirtualGameGrid): only the rows near the viewport mount, so a few-hundred-game
+// library costs the same DOM size as a few dozen. The real MUI <Table> + <TableHead>
+// stay, and the unmounted rows are represented by top/bottom SPACER rows inside
+// <TableBody> (a single borderless, paddingless cell spanning every column, sized to
+// the skipped height) — that keeps the table's real column alignment and total scroll
+// height without absolute positioning or divs. The header is NOT sticky: the sticky
+// toolbar above the table changes height (filter chips, collapsing subnav), so there
+// is no fixed top offset for the header to stick to.
 export function GameTable(props: GameTableProps) {
   const { games, selecting, selectedIds, onToggleSelect, sort, onSortChange } = props;
   const { t } = useTranslation();
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  // The virtualizer's offsets are relative to the table body's top edge in the
+  // document — re-measure whenever anything above it (toolbar, filter chips)
+  // shifts height, the same way VirtualGameGrid tracks its container.
+  const [scrollMargin, setScrollMargin] = useState(0);
+  useLayoutEffect(() => {
+    const updateScrollMargin = () => {
+      if (bodyRef.current) {
+        setScrollMargin(bodyRef.current.getBoundingClientRect().top + window.scrollY);
+      }
+    };
+    updateScrollMargin();
+    const observer = new ResizeObserver(updateScrollMargin);
+    observer.observe(document.body);
+    return () => observer.disconnect();
+  }, []);
+
+  const virtualizer = useWindowVirtualizer({
+    count: games.length,
+    estimateSize: () => ESTIMATED_TABLE_ROW_HEIGHT,
+    overscan: 4,
+    scrollMargin,
+    getItemKey: (index) => games[index].id,
+  });
+
+  const virtualItems = virtualizer.getVirtualItems();
+  const totalSize = virtualizer.getTotalSize();
+  // Checkbox column + cover + name + library + type + year + platforms +
+  // play status + rating + labels.
+  const columnCount = selecting ? 10 : 9;
+  const topSpacer = virtualItems.length > 0 ? virtualItems[0].start : 0;
+  const bottomSpacer = virtualItems.length > 0 ? totalSize - virtualItems[virtualItems.length - 1].end : 0;
+
   const header = (field: GameSortField, label: ReactNode, sx?: object) => (
     <SortHeaderCell field={field} sort={sort} onSort={onSortChange} sx={sx}>
       {label}
@@ -243,51 +367,32 @@ export function GameTable(props: GameTableProps) {
             {header("labels", t("games.listView.columnLabels"), { display: { xs: "none", md: "table-cell" } })}
           </TableRow>
         </TableHead>
-        <TableBody>
-          {games.map((game) => {
-            const selected = selectedIds.has(game.id);
+        <TableBody ref={bodyRef}>
+          {topSpacer > 0 ? (
+            <TableRow aria-hidden="true">
+              <TableCell colSpan={columnCount} sx={{ height: topSpacer, padding: 0, border: 0 }} />
+            </TableRow>
+          ) : null}
+          {virtualItems.map((virtualItem) => {
+            const game = games[virtualItem.index];
             return (
-              <TableRow
-                key={game.id}
-                hover
-                selected={selected}
-                aria-label={game.name}
-                {...rowHandlers(game, props)}
-                sx={{ cursor: "pointer", "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: -2 } }}
-              >
-                {selecting ? (
-                  <TableCell padding="checkbox">
-                    <SelectBox game={game} selectedIds={selectedIds} onToggleSelect={onToggleSelect} />
-                  </TableCell>
-                ) : null}
-                <TableCell sx={{ py: 0.5 }}>
-                  <Cover game={game} width={30} />
-                </TableCell>
-                <TableCell sx={{ fontWeight: 600, maxWidth: 360 }}>
-                  <Box sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {game.name}
-                  </Box>
-                </TableCell>
-                <TableCell>
-                  <OwnershipIcons game={game} />
-                </TableCell>
-                <TableCell sx={{ display: { xs: "none", md: "table-cell" }, color: "text.secondary" }}>{categoryLabel(game)}</TableCell>
-                <TableCell sx={{ color: "text.secondary" }}>{getReleaseYear(game.firstReleaseDate) ?? "—"}</TableCell>
-                <TableCell sx={{ display: { xs: "none", sm: "table-cell" } }}>
-                  {game.ownedPlatforms.length ? game.ownedPlatforms.join(", ") : "—"}
-                </TableCell>
-                <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                  <PlayStatusChip status={game.playStatus} />
-                </TableCell>
-                <TableCell sx={{ display: { xs: "none", lg: "table-cell" }, color: "text.secondary" }}>
-                  {game.rating != null ? t("progress.ratingValue", { rating: game.rating }) : "—"}
-                </TableCell>
-                <TableCell sx={{ display: { xs: "none", md: "table-cell" }, whiteSpace: "nowrap", "& .MuiChip-root + .MuiChip-root": { ml: 0.5 } }}>
-                  <StateChips game={game} />
-                </TableCell>
-              </TableRow>
+              <GameTableRow
+                key={virtualItem.key}
+                ref={virtualizer.measureElement}
+                index={virtualItem.index}
+                game={game}
+                selecting={selecting}
+                selected={selectedIds.has(game.id)}
+                onOpen={props.onOpen}
+                onToggleSelect={onToggleSelect}
+              />
             );
           })}
+          {bottomSpacer > 0 ? (
+            <TableRow aria-hidden="true">
+              <TableCell colSpan={columnCount} sx={{ height: bottomSpacer, padding: 0, border: 0 }} />
+            </TableRow>
+          ) : null}
         </TableBody>
       </Table>
     </TableContainer>

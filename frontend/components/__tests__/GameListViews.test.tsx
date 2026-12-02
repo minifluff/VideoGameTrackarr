@@ -4,6 +4,28 @@ import { describe, expect, it, vi } from "vitest";
 import type { GameSummary } from "../../api/types";
 import { GameCompactRows, GameOverviewRows, GameTable, GameTimelineRows } from "../GameListViews";
 
+// jsdom doesn't implement ResizeObserver — GameTable needs it for its
+// scroll-margin measurement and the virtualizer's row measuring.
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal("ResizeObserver", ResizeObserverStub);
+
+// jsdom has no layout, so every element's offsetHeight is 0 and the virtualizer
+// thinks the whole list fits in the viewport. Table rows are ~48px tall in a
+// real browser (30px cover + cell padding) — report that for rows so the
+// mounted-row count actually proves virtualization.
+const realOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")?.get;
+Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+  configurable: true,
+  get() {
+    if (this instanceof HTMLTableRowElement) return 48;
+    return realOffsetHeight ? realOffsetHeight.call(this) : 0;
+  },
+});
+
 // Release dates are June timestamps so getReleaseYear (local time) lands on the same
 // year in every timezone: 2000-06-01, 2020-06-01 and 2000-06-15 UTC.
 const makeGame = (overrides: Partial<GameSummary>): GameSummary => ({
@@ -144,6 +166,59 @@ describe("GameTable", () => {
 
     expect(props.onToggleSelect).toHaveBeenCalledWith(1);
     expect(props.onOpen).not.toHaveBeenCalled();
+  });
+
+  it("mounts only the visible rows for a long list", () => {
+    const manyGames = Array.from({ length: 100 }, (_, index) =>
+      makeGame({ id: index + 1, uuid: `uuid-${index + 1}`, name: `Game ${index + 1}` })
+    );
+    render(<GameTable {...rowProps(manyGames)} sort="name_asc" onSortChange={vi.fn()} />);
+
+    // Header row + the rows near the viewport (16 visible at 48px in a 768px
+    // viewport + overscan) — far fewer than 100.
+    expect(screen.getAllByRole("row").length).toBeLessThan(40);
+    expect(screen.getByRole("row", { name: "Game 1" })).toBeInTheDocument();
+    // A game far down the list is not mounted at all.
+    expect(screen.queryByRole("row", { name: "Game 100" })).not.toBeInTheDocument();
+  });
+
+  it("selection and row click work on a long list's visible rows", async () => {
+    const manyGames = Array.from({ length: 100 }, (_, index) =>
+      makeGame({ id: index + 1, uuid: `uuid-${index + 1}`, name: `Game ${index + 1}` })
+    );
+    const props = rowProps(manyGames);
+    render(<GameTable {...props} selecting sort="name_asc" onSortChange={vi.fn()} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("checkbox", { name: "Select Game 1" }));
+    expect(props.onToggleSelect).toHaveBeenCalledWith(1);
+
+    // Selecting mode is on, so a row click toggles selection instead of opening.
+    await user.click(screen.getByRole("row", { name: "Game 2" }));
+    expect(props.onToggleSelect).toHaveBeenCalledWith(2);
+    expect(props.onOpen).not.toHaveBeenCalled();
+  });
+
+  it("updates the visible rows when the list shrinks", () => {
+    const manyGames = Array.from({ length: 100 }, (_, index) =>
+      makeGame({ id: index + 1, uuid: `uuid-${index + 1}`, name: `Game ${index + 1}` })
+    );
+    const props = rowProps(manyGames);
+    const { rerender } = render(
+      <GameTable {...props} sort="name_asc" onSortChange={vi.fn()} />
+    );
+
+    expect(screen.getByRole("row", { name: "Game 1" })).toBeInTheDocument();
+
+    // A filter that leaves two games from the middle of the old list: only
+    // those two mount, nothing stale from the long list remains.
+    rerender(
+      <GameTable {...props} games={[manyGames[49], manyGames[50]]} sort="name_asc" onSortChange={vi.fn()} />
+    );
+    expect(screen.getByRole("row", { name: "Game 50" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Game 51" })).toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: "Game 1" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("row").length).toBe(3);
   });
 });
 
