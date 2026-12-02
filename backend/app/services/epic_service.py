@@ -1,4 +1,6 @@
 import enum
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,7 +12,7 @@ from app.models.epic import EpicLibraryEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.models.system import User
 from app.repositories import epic_repository, game_repository, library_item_repository, platform_repository
-from app.services import integrations_service, library_service
+from app.services import integrations_service, library_service, token_refresh
 from app.services.epic_client import (
     EPIC_LOGIN_URL,
     EpicClient,
@@ -267,10 +269,13 @@ async def connect(db: Session, user: User, pasted: str) -> User:
     """Swaps the code from Epic's sign-in page for tokens and saves the account. The user
     pastes the page's whole JSON (or just the code). The display name comes with the tokens."""
     tokens = await EpicClient.exchange_code(extract_code(pasted))
-    user.epic_refresh_token = encrypt_smb_password(tokens.refresh_token)
-    user.epic_account_id = tokens.account_id
-    user.epic_display_name = tokens.display_name
-    db.commit()
+    # The write goes through the refresh lock: an import persisting a rotation of
+    # the old token must not land after this and orphan the new login.
+    async with token_refresh.epic_refresh_lock():
+        user.epic_refresh_token = encrypt_smb_password(tokens.refresh_token)
+        user.epic_account_id = tokens.account_id
+        user.epic_display_name = tokens.display_name
+        db.commit()
     db.refresh(user)
     return user
 
@@ -293,9 +298,48 @@ def client_for_user(user: User) -> EpicClient:
     return EpicClient(refresh_token=refresh_token)
 
 
+@asynccontextmanager
+async def locked_client(db: Session, user: User) -> AsyncIterator[EpicClient]:
+    """An Epic client built from the stored token, holding the per-provider refresh
+    lock for the whole authenticated sequence; the rotated token is persisted
+    (compare-and-swap — see save_rotated_token) before the lock is released, and
+    the client is closed.
+
+    The stored token is re-read inside the lock: the caller's user row may have
+    been loaded before another caller rotated and persisted, and building the
+    client from that stale value would present a spent token to Epic. EVERY
+    authenticated Epic call must go through here — currently the import job, the
+    only Epic caller that refreshes — a lock that misses one caller doesn't fix
+    the race."""
+    async with token_refresh.epic_refresh_lock():
+        db.expire(user, ["epic_refresh_token"])
+        client = client_for_user(user)
+        try:
+            yield client
+        finally:
+            save_rotated_token(db, user, client)
+            await client.aclose()
+
+
 def save_rotated_token(db: Session, user: User, client: EpicClient) -> None:
     """Epic returns a new refresh token on every refresh, so save it back after any
-    authenticated call, or the next call would use a spent one."""
-    if client.refresh_token and client.refresh_token != decrypt_smb_password(user.epic_refresh_token):
-        user.epic_refresh_token = encrypt_smb_password(client.refresh_token)
-        db.commit()
+    authenticated call, or the next call would use a spent one.
+
+    Compare-and-swap: the stored value is re-read and the write only lands when
+    it still equals the token this client was built from (or the client's current
+    token — nothing rotated, or already saved). A caller that rotated past this
+    client while it ran must not overwrite the newer token with this client's
+    now-stale one."""
+    current = client.refresh_token
+    if not current:
+        return
+    db.expire(user, ["epic_refresh_token"])
+    stored = decrypt_smb_password(user.epic_refresh_token)
+    if stored == current:
+        return
+    if stored != client.initial_refresh_token:
+        # Someone else rotated past this client (or disconnected) — its token is
+        # stale; the stored (newer) one wins.
+        return
+    user.epic_refresh_token = encrypt_smb_password(current)
+    db.commit()

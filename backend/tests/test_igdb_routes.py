@@ -7,7 +7,10 @@ from PIL import Image
 from app.core.config import UPLOADS_DIR
 from app.models.catalog import Game, GameCategory
 from app.models.epic import EpicLibraryEntry
+from app.models.gog import GogLibraryEntry
 from app.models.library import GameProgress, GameTag, LibraryItem, LibraryStatus, Note, PlayStatus, Tag
+from app.models.playnite import PlayniteLibraryEntry
+from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
 from app.services import upload_service
 from app.services.igdb_client import IGDB_API_BASE, IGDB_TOKEN_URL
 
@@ -639,9 +642,10 @@ def test_merge_into_igdb_moves_user_data_and_deletes_source(auth_client, db_sess
     assert db_session.query(Note).filter_by(game_id=seed_game.id).one().body == "My placeholder notes"
 
 
-def test_merge_into_igdb_moves_every_epic_entry_to_the_target(auth_client, db_session, seed_game):
+def test_merge_into_igdb_moves_every_store_entry_to_the_target(auth_client, db_session, seed_game):
     # Dual listings: the source's Android entry and the target's PC entry are
-    # two entries for one game after the merge — neither is dropped.
+    # two entries for one game after the merge — neither is dropped. Same for
+    # Steam owned: the source's entry joins the target's, it doesn't replace it.
     manual_game = Game(name="112 Operator (custom)", category=None)
     db_session.add(manual_game)
     db_session.commit()
@@ -659,6 +663,11 @@ def test_merge_into_igdb_moves_every_epic_entry_to_the_target(auth_client, db_se
                 epic_name="112 Operator",
                 game_id=manual_game.id,
             ),
+            SteamLibraryEntry(steam_app_id=100, steam_name="112 Operator", game_id=seed_game.id),
+            SteamLibraryEntry(steam_app_id=101, steam_name="112 Operator", game_id=manual_game.id),
+            SteamWishlistEntry(steam_app_id=102, steam_name="112 Operator", game_id=manual_game.id),
+            GogLibraryEntry(gog_product_id=200, gog_name="112 Operator", game_id=manual_game.id),
+            PlayniteLibraryEntry(playnite_id="playnite-1", playnite_name="112 Operator", game_id=manual_game.id),
         ]
     )
     db_session.commit()
@@ -668,6 +677,11 @@ def test_merge_into_igdb_moves_every_epic_entry_to_the_target(auth_client, db_se
     assert response.status_code == 200
     entries = {entry.epic_catalog_item_id: entry.game_id for entry in db_session.query(EpicLibraryEntry).all()}
     assert entries == {"item-pc": seed_game.id, "item-android": seed_game.id}
+    steam_entries = {entry.steam_app_id: entry.game_id for entry in db_session.query(SteamLibraryEntry).all()}
+    assert steam_entries == {100: seed_game.id, 101: seed_game.id}
+    assert db_session.query(SteamWishlistEntry).one().game_id == seed_game.id
+    assert db_session.query(GogLibraryEntry).one().game_id == seed_game.id
+    assert db_session.query(PlayniteLibraryEntry).one().game_id == seed_game.id
 
 
 def test_merge_into_igdb_dedupes_a_tag_shared_by_both_entries(auth_client, db_session, seed_game):

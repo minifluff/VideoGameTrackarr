@@ -26,6 +26,7 @@ from app.models.catalog import (
     Screenshot,
 )
 from app.models.epic import EpicLibraryEntry
+from app.models.gog import GogLibraryEntry
 from app.models.library import (
     GameGuide,
     GameProgress,
@@ -39,6 +40,7 @@ from app.models.library import (
     RomFile,
     RomSaveState,
 )
+from app.models.playnite import PlayniteLibraryEntry
 from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
 from app.services import guide_service
 
@@ -1050,12 +1052,26 @@ def merge_game(db: Session, source: Game, target: Game) -> None:
     db.execute(update(GameGuide).where(GameGuide.game_id == source.id).values(game_id=target.id))
     db.execute(update(GameTag).where(GameTag.game_id == source.id).values(game_id=target.id))
     db.execute(update(Game).where(Game.parent_game_id == source.id).values(parent_game_id=target.id))
-    # An Epic Store Sync match follows the game: several Epic entries may point at
-    # one game (the per-platform listings of a single title), so every source
-    # entry moves to the target. (The fork's GOG entries are not moved by merge —
-    # a pre-existing fork gap, unchanged here.)
+    # A store-sync match follows the game: several entries may point at one game
+    # (Epic's per-platform listings of a single title), so every source entry
+    # moves to the target — Epic, Steam (owned and wishlist), GOG and Playnite
+    # alike. All five are match caches with a nullable game_id (null = not yet
+    # matched), so a blind re-point is safe: no unique constraint on game_id
+    # anywhere here, unlike GameTag/GameProgress above.
     db.execute(
         update(EpicLibraryEntry).where(EpicLibraryEntry.game_id == source.id).values(game_id=target.id)
+    )
+    db.execute(
+        update(SteamLibraryEntry).where(SteamLibraryEntry.game_id == source.id).values(game_id=target.id)
+    )
+    db.execute(
+        update(SteamWishlistEntry).where(SteamWishlistEntry.game_id == source.id).values(game_id=target.id)
+    )
+    db.execute(
+        update(GogLibraryEntry).where(GogLibraryEntry.game_id == source.id).values(game_id=target.id)
+    )
+    db.execute(
+        update(PlayniteLibraryEntry).where(PlayniteLibraryEntry.game_id == source.id).values(game_id=target.id)
     )
     db.delete(source)
     db.flush()
@@ -1127,9 +1143,18 @@ def delete_game_with_addons(db: Session, game: Game) -> list[str]:
     db.execute(delete(GameVideo).where(GameVideo.game_id.in_(game_ids)))
     db.execute(delete(ReleaseDate).where(ReleaseDate.game_id.in_(game_ids)))
     db.execute(delete(GameAlternativeName).where(GameAlternativeName.game_id.in_(game_ids)))
-    # An Epic Store Sync match is lost, not deleted: the entry stays for the next Import
+    # A store-sync match is lost, not deleted: the entry stays for the next Import
     # to re-match (its ignores and relinks live on the entry, not the game).
+    # Same treatment for every store entry type — Epic, Steam (owned and
+    # wishlist), GOG and Playnite — so no entry keeps a game_id pointing at a
+    # deleted row and then treats that stale link as a user-chosen custom link
+    # the next import refuses to re-match. game_ids covers the game's addons
+    # too, so entries matched to an addon are unlinked as well.
     db.execute(update(EpicLibraryEntry).where(EpicLibraryEntry.game_id.in_(game_ids)).values(game_id=None))
+    db.execute(update(SteamLibraryEntry).where(SteamLibraryEntry.game_id.in_(game_ids)).values(game_id=None))
+    db.execute(update(SteamWishlistEntry).where(SteamWishlistEntry.game_id.in_(game_ids)).values(game_id=None))
+    db.execute(update(GogLibraryEntry).where(GogLibraryEntry.game_id.in_(game_ids)).values(game_id=None))
+    db.execute(update(PlayniteLibraryEntry).where(PlayniteLibraryEntry.game_id.in_(game_ids)).values(game_id=None))
     db.execute(delete(Game).where(Game.id.in_(game_ids)))
     return rom_filenames
 

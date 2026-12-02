@@ -163,12 +163,19 @@ const GameAboutSection = ({ game, preview = false, publicToken }: GameAboutSecti
               ({getReleaseYear(game.firstReleaseDate) ?? t("common.unknown")})
             </Typography>
           </Typography>
-          {game.rating !== null ? (
+          {game.igdbRating != null ? (
             <Chip
-              label={t("games.about.igdbRatingLabel", { rating: Math.round(game.rating) })}
+              label={t("games.about.igdbRatingLabel", { rating: Math.round(game.igdbRating) })}
               size="small"
               variant="outlined"
               color="primary"
+            />
+          ) : null}
+          {game.rating !== null ? (
+            <Chip
+              label={t("games.about.yourRatingLabel", { rating: game.rating })}
+              size="small"
+              variant="outlined"
             />
           ) : null}
           {statusInfo ? (

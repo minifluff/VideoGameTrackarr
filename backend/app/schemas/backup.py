@@ -74,6 +74,15 @@ class BackupGame(_BackupRow):
     videos: list[BackupGameVideo] = []
     # The local player count set by hand (the IGDB-backed counts come back with a resync).
     local_players_override: int | None = None
+    # User-set state that isn't re-derivable from IGDB, so a restore must carry it: the
+    # public-share hide flag, a manually-added game's edition text, and whether the game
+    # was auto-discovered by a Collection/Series "what's missing" resync (claiming it is
+    # the only way back to False, so dropping it would silently un-hide/un-claim games).
+    # All three default to the model defaults, so backups taken before they existed
+    # still restore — no format-version bump, same as the v2/v3 additions above.
+    hide_from_public: bool = False
+    edition: str | None = None
+    auto_discovered: bool = False
 
 
 class BackupLibraryItem(_BackupRow):

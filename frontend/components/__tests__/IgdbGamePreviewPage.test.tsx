@@ -35,6 +35,8 @@ const preview: IgdbGamePreview = {
   igdbUrl: "https://www.igdb.com/games/botw",
   edition: null,
   rating: null,
+  igdbRating: null,
+  igdbRatingCount: null,
   owned: false,
   wishlisted: false,
   isOnSale: false,

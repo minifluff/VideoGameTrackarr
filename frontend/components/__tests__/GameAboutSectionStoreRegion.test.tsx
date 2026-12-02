@@ -17,6 +17,8 @@ const game: GameAboutData = {
   storyline: null,
   edition: null,
   rating: null,
+  igdbRating: null,
+  igdbRatingCount: null,
   parentGameId: null,
   parentGameName: null,
   parentGameSlug: null,

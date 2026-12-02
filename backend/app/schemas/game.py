@@ -127,6 +127,11 @@ class GameDetailResponse(GameSummaryResponse):
     # IGDB's other names for the game, in IGDB's order: the game page's "Also known as".
     alternative_names: list[GameAlternativeNameResponse] = []
     igdb_status: int | None
+    # IGDB members' average rating, 0-100, and how many members it is based on —
+    # what the game page's "IGDB Rating" chip reads. Distinct from `rating` above
+    # (inherited from GameSummaryResponse), which is the user's own 0-10 rating.
+    igdb_rating: float | None
+    igdb_rating_count: int | None
     game_modes: list[str]
     age_ratings: dict[str, str]
     # When the game was added to the library — the Date Added on the game page.
@@ -254,6 +259,8 @@ def game_detail_from_orm(
             GameAlternativeNameResponse(name=alt.name, comment=alt.comment) for alt in game.alternative_names
         ],
         igdb_status=game.igdb_status,
+        igdb_rating=game.igdb_rating,
+        igdb_rating_count=game.igdb_rating_count,
         game_modes=game.game_modes or [],
         age_ratings=game.age_ratings or {},
         time_to_beat=game.time_to_beat,
@@ -335,6 +342,11 @@ class IgdbGamePreviewResponse(CamelModel):
     display_parent_game_uuid: None = None
     external_parent_name: str | None
     external_parent_igdb_url: str | None
+    # IGDB members' average rating, 0-100, straight from the IGDB payload — the
+    # preview page's "IGDB Rating" chip. `rating` stays None: there is no user
+    # rating for a game that isn't in the library yet.
+    igdb_rating: float | None = None
+    igdb_rating_count: int | None = None
     genres: list[CatalogRefResponse]
     companies: list[GameCompanyResponse]
     franchises: list[CatalogRefResponse]
@@ -436,6 +448,8 @@ def igdb_game_preview_from_payload(
             if v.get("video_id")
         ],
         igdb_status=igdb_game.get("status"),
+        igdb_rating=igdb_game.get("rating"),
+        igdb_rating_count=igdb_game.get("rating_count"),
         game_modes=extract_game_mode_names(igdb_game) or [],
         age_ratings=extract_age_ratings(igdb_game) or {},
         time_to_beat=igdb_game.get("time_to_beat_data"),

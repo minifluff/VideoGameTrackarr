@@ -104,6 +104,11 @@ class GogClient:
         access_token_expires_at: float | None = None,
     ) -> None:
         self._refresh_token = refresh_token
+        # The token this client was built from. persist_refresh_token compares the
+        # stored token against it (compare-and-swap): only a rotation that descends
+        # from the token the client started with may overwrite what is stored, so a
+        # stale client can never clobber a newer rotation another caller persisted.
+        self._initial_refresh_token = refresh_token
         self._http = http_client or httpx.AsyncClient(timeout=10.0)
         # Seedable for the connect flow, which already holds a fresh access token
         # from the code exchange and shouldn't spend a refresh to use it.
@@ -115,6 +120,12 @@ class GogClient:
         """The current refresh token — rotated on every refresh, so the caller
         persists this back to the user row after any authenticated call."""
         return self._refresh_token
+
+    @property
+    def initial_refresh_token(self) -> str | None:
+        """The refresh token this client was built from — the compare-and-swap
+        expected value for persist_refresh_token (see gog_service)."""
+        return self._initial_refresh_token
 
     async def aclose(self) -> None:
         await self._http.aclose()

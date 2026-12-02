@@ -1248,6 +1248,7 @@
       "customTooltip": "Añadido manualmente, no vinculado a una entrada de IGDB — usa Vincular a IGDB debajo del póster para vincularlo.",
       "customLabel": "Personalizado",
       "igdbRatingLabel": "Valoración IGDB: {{rating}}/100",
+      "yourRatingLabel": "Tu valoración: {{rating}}/10",
       "forConnector": " para ",
       "externalParentTooltip": "No está en tu biblioteca — abre la página de IGDB del original",
       "availablePlatformsTitle": "Plataformas disponibles",

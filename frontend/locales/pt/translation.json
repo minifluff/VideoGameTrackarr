@@ -1248,6 +1248,7 @@
       "customTooltip": "Adicionado manualmente, sem associação a uma entrada do IGDB — utilize Associar ao IGDB, por baixo do cartaz, para o associar.",
       "customLabel": "Personalizado",
       "igdbRatingLabel": "Classificação IGDB: {{rating}}/100",
+      "yourRatingLabel": "A sua classificação: {{rating}}/10",
       "forConnector": " para ",
       "externalParentTooltip": "Não está na sua biblioteca — abre a página do IGDB do original",
       "availablePlatformsTitle": "Plataformas disponíveis",

@@ -51,16 +51,18 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
     if user is None:
         raise EpicNotConnectedError("Epic isn't connected yet — connect it in Settings → Integrations")
 
-    epic_client = epic_service.client_for_user(user)
     igdb_client = IGDBClient()
     try:
-        owned_games = await epic_client.get_owned_games()
-        # Saved straight away: the refresh above used up the old token, so a later failure in
-        # this run must not leave the account holding a spent one.
-        epic_service.save_rotated_token(db, user, epic_client)
+        # The library fetch — and the save of its rotation — hold the Epic refresh
+        # lock (see epic_service.locked_client): a second concurrent import (or any
+        # other Epic caller) presenting the same stored token at the same moment
+        # would otherwise spend it twice and fail with an auth error. The save
+        # lands on locked_client's exit, straight after the fetch, so a later
+        # failure in this run can't leave the account holding a spent token.
+        async with epic_service.locked_client(db, user) as epic_client:
+            owned_games = await epic_client.get_owned_games()
         return await _cache_and_match(db, igdb_client, owned_games, report_progress)
     finally:
-        await epic_client.aclose()
         await igdb_client.aclose()
 
 

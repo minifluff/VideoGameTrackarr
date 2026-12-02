@@ -4,7 +4,18 @@ import time
 from pathlib import Path
 
 from app.models.catalog import Game, GameCategory
-from app.models.hardware import Device, Manufacturer, UserDevice
+from app.models.hardware import (
+    Accessory,
+    AccessoryAccessoryLink,
+    AccessoryDeviceLink,
+    AccessoryNote,
+    AccessoryTag,
+    Device,
+    DeviceNote,
+    DeviceTag,
+    Manufacturer,
+    UserDevice,
+)
 from app.models.library import (
     GameProgress,
     GameTag,
@@ -343,3 +354,96 @@ def test_restore_backup_restores_custom_game_media(auth_client, db_session):
     assert [a.url for a in db_session.query(Artwork).filter_by(game_id=100)] == ["/uploads/game-media/art.jpg"]
     videos = db_session.query(GameVideo).filter_by(game_id=100).all()
     assert [(v.name, v.video_id) for v in videos] == [("Trailer", "dQw4w9WgXcQ")]
+
+
+def test_backup_round_trips_hide_flag_edition_and_auto_discovered(auth_client, db_session, seed_game):
+    # A hidden, auto-discovered game with manual edition text must come back exactly
+    # as it was — a restore used to drop all three (see BackupGame), silently
+    # re-exposing hidden games on public share pages and losing edition text.
+    seed_game.hide_from_public = True
+    seed_game.edition = "Game of the Year Edition"
+    seed_game.auto_discovered = True
+    db_session.commit()
+
+    payload = json.loads(auth_client.get("/api/export/backup").content)
+    assert payload["version"] == 3
+    exported = payload["games"][0]
+    assert exported["hide_from_public"] is True
+    assert exported["edition"] == "Game of the Year Edition"
+    assert exported["auto_discovered"] is True
+
+    response = _upload_backup(auth_client, payload)
+    assert response.status_code == 202
+    status_body = _wait_for_restore_completion(auth_client)
+    assert status_body["status"] == "completed"
+    Path(status_body["result"]["safetySnapshotPath"]).unlink()
+
+    restored = db_session.query(Game).filter_by(id=seed_game.id).one()
+    assert restored.hide_from_public is True
+    assert restored.edition == "Game of the Year Edition"
+    assert restored.auto_discovered is True
+
+
+def test_backup_without_the_new_game_fields_restores_with_defaults(auth_client, db_session, seed_game):
+    # A backup taken before hide_from_public/edition/auto_discovered were in the
+    # format has no such keys — restore must still work, with the model defaults
+    # (visible, no edition, not auto-discovered), not a validation error.
+    payload = json.loads(auth_client.get("/api/export/backup").content)
+    for game in payload["games"]:
+        for key in ("hide_from_public", "edition", "auto_discovered"):
+            game.pop(key, None)
+
+    response = _upload_backup(auth_client, payload)
+    assert response.status_code == 202
+    status_body = _wait_for_restore_completion(auth_client)
+    assert status_body["status"] == "completed"
+    Path(status_body["result"]["safetySnapshotPath"]).unlink()
+
+    restored = db_session.query(Game).filter_by(id=seed_game.id).one()
+    assert restored.hide_from_public is False
+    assert restored.edition is None
+    assert restored.auto_discovered is False
+
+
+def test_restore_backup_drops_hardware_notes_tags_and_links(auth_client, db_session, seed_device, seed_accessory):
+    # Device/accessory notes, tags and links are NOT in the backup payload, so a
+    # full-replace restore used to leave them behind as orphans — a restored device
+    # reusing the same id then inherited the old device's notes, tags and links.
+    device_id = seed_device.id
+    accessory_id = seed_accessory.id
+    tag = Tag(name="Hardware Tag")
+    db_session.add(tag)
+    db_session.commit()
+    db_session.add(DeviceNote(device_id=device_id, body="old device note"))
+    db_session.add(DeviceTag(device_id=device_id, tag_id=tag.id))
+    db_session.add(AccessoryNote(accessory_id=accessory_id, body="old accessory note"))
+    db_session.add(AccessoryTag(accessory_id=accessory_id, tag_id=tag.id))
+    db_session.add(AccessoryDeviceLink(accessory_id=accessory_id, device_id=device_id))
+    second = Accessory(
+        manufacturer_id=seed_accessory.manufacturer_id,
+        accessory_type_id=seed_accessory.accessory_type_id,
+        official_name="Second Controller",
+    )
+    db_session.add(second)
+    db_session.commit()
+    db_session.add(AccessoryAccessoryLink(accessory_id=accessory_id, linked_accessory_id=second.id))
+    db_session.commit()
+
+    # Real API export/restore round-trip, like the #3 tests above.
+    payload = json.loads(auth_client.get("/api/export/backup").content)
+    response = _upload_backup(auth_client, payload)
+    assert response.status_code == 202
+    status_body = _wait_for_restore_completion(auth_client)
+    assert status_body["status"] == "completed"
+    Path(status_body["result"]["safetySnapshotPath"]).unlink()
+
+    # The device and accessory themselves come back (same ids), but none of their
+    # notes, tags or links may survive the wipe to be inherited.
+    assert db_session.query(Device).filter_by(id=device_id).count() == 1
+    assert db_session.query(Accessory).filter_by(id=accessory_id).count() == 1
+    assert db_session.query(DeviceNote).filter_by(device_id=device_id).count() == 0
+    assert db_session.query(DeviceTag).filter_by(device_id=device_id).count() == 0
+    assert db_session.query(AccessoryNote).filter_by(accessory_id=accessory_id).count() == 0
+    assert db_session.query(AccessoryTag).filter_by(accessory_id=accessory_id).count() == 0
+    assert db_session.query(AccessoryDeviceLink).filter_by(accessory_id=accessory_id).count() == 0
+    assert db_session.query(AccessoryAccessoryLink).filter_by(accessory_id=accessory_id).count() == 0

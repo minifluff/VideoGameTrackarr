@@ -105,6 +105,8 @@ def test_upsert_stores_enrichment_fields_and_detail_exposes_them(db_session):
             {"category": 2, "rating": 5},  # PEGI 18
         ],
         "time_to_beat_data": {"hastily": 3600, "normally": 5400, "completely": 9000, "count": 11},
+        "rating": 82.5,
+        "rating_count": 123,
     }
 
     game = _upsert_from_igdb_payload(db_session, payload)
@@ -122,3 +124,7 @@ def test_upsert_stores_enrichment_fields_and_detail_exposes_them(db_session):
     assert detail.game_modes == ["Single player", "Co-operative"]
     assert detail.age_ratings == {"ESRB": "M", "PEGI": "18"}
     assert detail.time_to_beat["normally"] == 5400
+    # IGDB's own 0-100 members' rating rides along on the same upsert and is
+    # exposed on the detail response — distinct from the user's 0-10 rating.
+    assert detail.igdb_rating == 82.5
+    assert detail.igdb_rating_count == 123

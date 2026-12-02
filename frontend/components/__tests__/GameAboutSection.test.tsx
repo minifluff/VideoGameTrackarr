@@ -17,6 +17,8 @@ const baseGame: GameAboutData = {
   storyline: null,
   edition: null,
   rating: null,
+  igdbRating: null,
+  igdbRatingCount: null,
   parentGameId: null,
   parentGameName: null,
   parentGameSlug: null,
@@ -220,5 +222,33 @@ describe("GameAboutSection platforms and companies", () => {
 
     renderSection({ ...baseGame, alternativeNames: [] });
     expect(screen.queryByRole("heading", { name: "Also known as" })).toBeNull();
+  });
+
+  it("shows IGDB's own 0-100 rating and the user's 0-10 rating as separate chips", () => {
+    renderSection({ ...baseGame, igdbRating: 82, igdbRatingCount: 410, rating: 8 });
+
+    expect(screen.getByText("IGDB Rating: 82/100")).toBeInTheDocument();
+    expect(screen.getByText("Your rating: 8/10")).toBeInTheDocument();
+  });
+
+  it("shows the user rating on its own when IGDB has no rating", () => {
+    renderSection({ ...baseGame, igdbRating: null, igdbRatingCount: null, rating: 8 });
+
+    expect(screen.queryByText(/IGDB Rating:/)).toBeNull();
+    expect(screen.getByText("Your rating: 8/10")).toBeInTheDocument();
+  });
+
+  it("shows the IGDB rating on its own when the game is unrated", () => {
+    renderSection({ ...baseGame, igdbRating: 82, igdbRatingCount: 410, rating: null });
+
+    expect(screen.getByText("IGDB Rating: 82/100")).toBeInTheDocument();
+    expect(screen.queryByText(/Your rating:/)).toBeNull();
+  });
+
+  it("shows neither rating chip when IGDB has no rating and the game is unrated", () => {
+    renderSection(baseGame);
+
+    expect(screen.queryByText(/IGDB Rating:/)).toBeNull();
+    expect(screen.queryByText(/Your rating:/)).toBeNull();
   });
 });

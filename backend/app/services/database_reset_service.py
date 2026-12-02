@@ -1,6 +1,7 @@
 """Full database reset: removes every game (library items, catalog entries, and all
-attached data) and clears the sync-tool caches so Playnite/Steam/CSV can reimport
-from scratch. User account, settings, and connection configs are left untouched."""
+attached data) and clears the sync-tool caches so Playnite/Steam/GOG/Epic/CSV can
+reimport from scratch. User account, settings, and connection configs are left
+untouched."""
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -19,6 +20,8 @@ from app.models.catalog import (
     Screenshot,
 )
 from app.models.epic import EpicLibraryEntry
+from app.models.gog import GogDownload, GogLibraryEntry
+from app.models.itad import ItadPriceCache
 from app.models.library import (
     GameGuide,
     GameProgress,
@@ -29,10 +32,12 @@ from app.models.library import (
     RomFile,
     RomSaveState,
 )
+from app.models.nintendo import NintendoPriceCache
+from app.models.platprices import PlatPricesCache
 from app.models.playnite import PlayniteLibraryEntry
 from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
 from app.repositories import game_repository
-from app.services import guide_service, rom_service, upload_service
+from app.services import gog_download_service, guide_service, rom_service, upload_service
 
 
 def reset_database(db: Session) -> dict[str, int]:
@@ -62,6 +67,15 @@ def reset_database(db: Session) -> dict[str, int]:
         db.execute(delete(RomSaveState).where(RomSaveState.rom_file_id.in_(rom_ids)))
         db.execute(delete(RomFile).where(RomFile.library_item_id.in_(item_ids)))
 
+    # GOG downloads and the per-game price caches carry a non-nullable game_id,
+    # so they go before the games — unlike the store-entry caches below, whose
+    # game_id is nullable and which are cleared after. The download queue is
+    # transient: a full reset wipes it, rows and files alike.
+    db.execute(delete(GogDownload))
+    db.execute(delete(ItadPriceCache))
+    db.execute(delete(PlatPricesCache))
+    db.execute(delete(NintendoPriceCache))
+
     if game_ids:
         db.execute(delete(LibraryItem).where(LibraryItem.game_id.in_(game_ids)))
         db.execute(delete(GameProgress).where(GameProgress.game_id.in_(game_ids)))
@@ -86,11 +100,15 @@ def reset_database(db: Session) -> dict[str, int]:
     db.execute(delete(SteamLibraryEntry))
     db.execute(delete(SteamWishlistEntry))
     db.execute(delete(EpicLibraryEntry))
+    db.execute(delete(GogLibraryEntry))
 
     db.commit()
     rom_service.delete_files(rom_filenames)
     # Every guide row is gone, so nothing in the folder is still wanted.
     guide_service.clear_folder()
+    # Same for the GOG installers: every download row is gone, so nothing in
+    # either installer folder is still wanted either.
+    gog_download_service.clear_installer_folders()
     for url in images:
         upload_service.delete_if_local_upload(url)
 

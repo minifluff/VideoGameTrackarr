@@ -29,10 +29,16 @@ from app.models.catalog import (
 from app.models.epic import EpicLibraryEntry
 from app.models.hardware import (
     Accessory,
+    AccessoryAccessoryLink,
     AccessoryCompatibility,
+    AccessoryDeviceLink,
+    AccessoryNote,
+    AccessoryTag,
     AccessoryType,
     Color,
     Device,
+    DeviceNote,
+    DeviceTag,
     DeviceType,
     HardwareCondition,
     HardwarePlatform,
@@ -154,6 +160,9 @@ def build_backup_payload(db: Session, *, roms: bool = False, bios: bool = False)
                 artwork_urls=custom_media.get(g.id, no_media)[1],
                 videos=custom_media.get(g.id, no_media)[2],
                 local_players_override=g.local_players_override,
+                hide_from_public=g.hide_from_public,
+                edition=g.edition,
+                auto_discovered=g.auto_discovered,
             )
             for g in db.scalars(select(Game))
         ],
@@ -549,6 +558,16 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
     db.execute(delete(UserDevice))
     db.execute(delete(UserAccessory))
     db.execute(delete(AccessoryCompatibility))
+    # Notes, tags and links aren't in the backup payload (nothing to restore), so
+    # they must be wiped here too — otherwise they survive as orphans and a restored
+    # device/accessory reusing the same id inherits the old one's notes, tags and
+    # links (SQLite FK enforcement is off, so the deletes above succeed silently).
+    db.execute(delete(DeviceNote))
+    db.execute(delete(DeviceTag))
+    db.execute(delete(AccessoryNote))
+    db.execute(delete(AccessoryTag))
+    db.execute(delete(AccessoryDeviceLink))
+    db.execute(delete(AccessoryAccessoryLink))
     db.execute(delete(Device))
     db.execute(delete(Accessory))
     db.execute(delete(Manufacturer))
@@ -615,6 +634,9 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
                 igdb_category_id=g.igdb_category_id,
                 parent_game_id=g.parent_game_id,
                 local_players_override=g.local_players_override,
+                hide_from_public=g.hide_from_public,
+                edition=g.edition,
+                auto_discovered=g.auto_discovered,
             )
         )
     db.flush()

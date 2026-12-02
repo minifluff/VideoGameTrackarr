@@ -162,6 +162,8 @@ PUBLIC_GAME_DETAIL_KEYS = {
     "storyline",
     "edition",
     "rating",
+    "igdbRating",
+    "igdbRatingCount",
     "parentGameId",
     "parentGameName",
     "parentGameSlug",
@@ -209,6 +211,10 @@ def test_public_game_detail_returns_about_data_only(auth_client, client, db_sess
     assert body["name"] == "Test Game"
     assert body["summary"] == "A test summary."
     assert body["rating"] is None
+    # IGDB's own rating is public catalog data (like igdbStatus), not owner data —
+    # null here only because the seed game has none stored.
+    assert body["igdbRating"] is None
+    assert body["igdbRatingCount"] is None
 
 
 def test_public_game_detail_wrong_token_is_404(client, seed_game):

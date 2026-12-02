@@ -132,6 +132,11 @@ class EpicClient:
         access_token_expires_at: float | None = None,
     ) -> None:
         self._refresh_token = refresh_token
+        # The token this client was built from. save_rotated_token compares the
+        # stored token against it (compare-and-swap): only a rotation that descends
+        # from the token the client started with may overwrite what is stored, so a
+        # stale client can never clobber a newer rotation another caller persisted.
+        self._initial_refresh_token = refresh_token
         self._http = http_client or httpx.AsyncClient(timeout=30.0, headers={"User-Agent": EPIC_USER_AGENT})
         self._access_token_value = access_token
         self._access_token_expires_at = access_token_expires_at or 0.0
@@ -141,6 +146,12 @@ class EpicClient:
         """The current refresh token. Epic returns a new one on every refresh, so callers save
         this back to the user row after any authenticated call."""
         return self._refresh_token
+
+    @property
+    def initial_refresh_token(self) -> str | None:
+        """The refresh token this client was built from — the compare-and-swap
+        expected value for save_rotated_token (see epic_service)."""
+        return self._initial_refresh_token
 
     async def aclose(self) -> None:
         await self._http.aclose()

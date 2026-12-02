@@ -427,6 +427,11 @@ export interface GameDetail extends GameSummary {
   videos: GameVideo[];
   releaseDates: GameReleaseDate[];
   igdbStatus: number | null;
+  // IGDB members' average rating, 0-100, and how many members it is based on —
+  // what the game page's "IGDB Rating" chip reads. Distinct from `rating`
+  // (GameSummary), which is the user's own 0-10 rating.
+  igdbRating: number | null;
+  igdbRatingCount: number | null;
   gameModes: string[];
   ageRatings: Record<string, string>;
   timeToBeat: { hastily: number | null; normally: number | null; completely: number | null; count: number | null } | null;
@@ -479,6 +484,8 @@ export type GameAboutData = Pick<
   | "epicGamesStoreUrl"
   | "gogStoreUrl"
   | "igdbStatus"
+  | "igdbRating"
+  | "igdbRatingCount"
   | "gameModes"
   | "ageRatings"
   | "timeToBeat"

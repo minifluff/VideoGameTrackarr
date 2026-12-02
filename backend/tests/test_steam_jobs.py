@@ -1,6 +1,9 @@
+import asyncio
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models.catalog import Game, GameCategory
@@ -49,6 +52,60 @@ def test_run_raises_on_a_private_profile(db_session, test_user, monkeypatch):
 
     with pytest.raises(steam_jobs.SteamProfilePrivateError):
         steam_jobs.run(lambda: db_session)
+
+
+def test_run_phase2_rollback_in_one_match_does_not_wipe_another_match(db_session, test_user, monkeypatch):
+    # Regression test for the shared-Session phase-2 bug: phase 2 used to run up to
+    # 8 _match_one coroutines on the run's single Session, so one task's rollback()
+    # could wipe another task's in-flight import. Each match now gets its own
+    # session from the factory, so the failing match's rollback is isolated. The
+    # factory must hand out a fresh session per call, like production's SessionLocal —
+    # the tests' usual `lambda: db_session` shares one session.
+    _configure_steam(monkeypatch, test_user, db_session)
+
+    async def fake_get_owned_games(self, steam_id_64):
+        return [
+            SteamOwnedGame(app_id=1, name="Good Game", playtime_minutes=10, last_played_at=None),
+            SteamOwnedGame(app_id=2, name="Bad Game", playtime_minutes=20, last_played_at=None),
+        ]
+
+    async def fake_get_igdb_ids(self, steam_app_ids):
+        return {1: 101, 2: 202}
+
+    async def fake_import(db, igdb_client, igdb_id):
+        # Mirrors import_game_from_igdb's contract: writes the game via the passed
+        # session, commits once internally, returns an object with .game. The await
+        # between the flush and the commit stands in for the real import's IGDB
+        # awaits — the point is that the import is in flight, with uncommitted work
+        # on its session, while the other match fails.
+        if igdb_id == 202:
+            raise RuntimeError("IGDB import failed")
+        game = Game(igdb_id=igdb_id, name="Good Game", slug="good-game", category=GameCategory.MAIN_GAME)
+        db.add(game)
+        db.flush()
+        await asyncio.sleep(0)  # yield so the failing match runs mid-import
+        db.commit()
+        return SimpleNamespace(game=game)
+
+    monkeypatch.setattr(SteamClient, "get_owned_games", fake_get_owned_games)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_steam_appids", fake_get_igdb_ids)
+    monkeypatch.setattr("app.services.game_service.import_game_from_igdb", fake_import)
+
+    result = steam_jobs.run(lambda: Session(bind=db_session.bind))
+
+    assert result["total"] == 2
+    assert result["succeeded"] == 1
+    assert result["failed"] == 1
+    assert result["failures"] == [{"gameId": 2, "gameName": "Bad Game", "error": "IGDB import failed"}]
+    db_session.expire_all()
+    entry = steam_repository.get_entry(db_session, 1)
+    assert entry.game_id is not None
+    # The link must point at a game row that actually survived — on the old shared
+    # session the other match's rollback wiped the flushed insert, so the entry
+    # would point at a game id with no row behind it.
+    assert db_session.get(Game, entry.game_id) is not None
+    assert db_session.get(Game, entry.game_id).igdb_id == 101
+    assert steam_repository.get_entry(db_session, 2).game_id is None  # bad game stays cached, unmatched
 
 
 def test_run_never_writes_progress_for_an_already_owned_game(db_session, test_user, seed_platform, monkeypatch):

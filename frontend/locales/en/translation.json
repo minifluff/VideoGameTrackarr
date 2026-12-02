@@ -1248,6 +1248,7 @@
       "customTooltip": "Added by hand, not linked to an IGDB entry — use Link to IGDB under the poster to link it.",
       "customLabel": "Custom",
       "igdbRatingLabel": "IGDB Rating: {{rating}}/100",
+      "yourRatingLabel": "Your rating: {{rating}}/10",
       "forConnector": " for ",
       "externalParentTooltip": "Not in your library — opens the original's IGDB page",
       "availablePlatformsTitle": "Available Platforms",

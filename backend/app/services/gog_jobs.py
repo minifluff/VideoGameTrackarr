@@ -5,16 +5,17 @@ from typing import Any
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import decrypt_smb_password, encrypt_smb_password
+from app.core.security import decrypt_smb_password
 from app.models.catalog import Game
 from app.models.gog import GogDownload, GogDownloadStatus
 from app.models.system import User
 from app.repositories import game_repository, gog_repository
 from app.services import game_service, gog_download_service, gog_service, job_registry
 from app.services.exceptions import ConflictError, NotFoundError
-from app.services.gog_client import GogClient, GogNotConfiguredError
+from app.services.gog_client import GogNotConfiguredError
 from app.services.igdb_client import EXTERNAL_SOURCE_GOG, IGDBClient
 from app.services.job_registry import JobDefinition, JobRunStatus
 from app.services.sync_manual_match import find_unique_manual_game
@@ -47,7 +48,7 @@ def run(
 ) -> dict[str, Any]:
     db = session_factory()
     try:
-        return asyncio.run(_import(db, report_progress or (lambda current, total: None)))
+        return asyncio.run(_import(db, session_factory, report_progress or (lambda current, total: None)))
     finally:
         db.close()
 
@@ -83,12 +84,29 @@ async def _match_to_igdb(db: Session, igdb_client: IGDBClient, igdb_id: int) -> 
     product id to igdb_id first (batched, see _resolve_igdb_ids)."""
     game = game_repository.get_game_by_igdb_id(db, igdb_id)
     if game is None:
-        game_with_status = await game_service.import_game_from_igdb(db, igdb_client, igdb_id)
-        game = game_with_status.game
+        try:
+            game_with_status = await game_service.import_game_from_igdb(db, igdb_client, igdb_id)
+            game = game_with_status.game
+        except IntegrityError:
+            # Two concurrent matches can import the same IGDB game at once: each
+            # task's session can't see the other's uncommitted row, so the second
+            # upsert trips the unique igdb_id. Roll back this session and re-read —
+            # the winner's commit has usually landed by now — instead of failing
+            # the match. If it hasn't landed yet, import on this session instead:
+            # the upsert re-checks by igdb_id first (see
+            # game_repository.upsert_game_from_igdb) and no await separates that
+            # check from its flush, so the re-import cannot collide again.
+            db.rollback()
+            game = game_repository.get_game_by_igdb_id(db, igdb_id)
+            if game is None:
+                game_with_status = await game_service.import_game_from_igdb(db, igdb_client, igdb_id)
+                game = game_with_status.game
     return game.id
 
 
-async def _import(db: Session, report_progress: Callable[[int, int], None]) -> dict[str, Any]:
+async def _import(
+    db: Session, session_factory: Callable[[], Session], report_progress: Callable[[int, int], None]
+) -> dict[str, Any]:
     """Fetches + caches + IGDB-matches the user's owned GOG library — nothing more.
     Every run is a full check: phase 1 re-fetches the whole library from GOG, and phase 2
     re-checks every non-dismissed entry against IGDB, matched or not — so a mapping that
@@ -106,10 +124,16 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
     # Fresh, short-lived clients rather than any shared instance — same reasoning as
     # steam_jobs.py: this job runs on a plain threading.Thread with no event loop of its
     # own until asyncio.run() creates one here.
-    gog_client = GogClient(refresh_token=refresh_token)
     igdb_client = IGDBClient()
     try:
-        owned_games = await gog_client.get_owned_library()
+        # The library fetch — and the save of its rotation — hold the GOG refresh
+        # lock (see gog_service.locked_client): the drainer or an interactive
+        # installer call presenting the same stored token at the same moment would
+        # otherwise spend it twice and fail with an auth error. The save lands on
+        # locked_client's exit, straight after the fetch, so a later failure in
+        # this run can't leave the account holding a spent token.
+        async with gog_service.locked_client(db, user) as gog_client:
+            owned_games = await gog_client.get_owned_library()
 
         succeeded = 0
         failures: list[dict[str, Any]] = []
@@ -171,11 +195,17 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
             async def _match_one(product_id: int, game_name: str, current_game_id: int | None) -> None:
                 nonlocal succeeded, matched
                 async with semaphore:
+                    # One session per match: the run's session is not safe for
+                    # concurrent use, so one task's rollback() used to be able to
+                    # wipe another task's in-flight import (and a commit could land
+                    # another task's half-finished upsert). HTTP stays concurrent —
+                    # only each task's DB work moves onto its own session.
+                    task_db = session_factory()
                     try:
                         igdb_id = resolved.get(product_id)
                         if current_game_id is None:
                             if igdb_id is not None:
-                                game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                                game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
                             elif product_id in lookup_failed:
                                 # The IGDB lookup itself errored (already recorded as a
                                 # failure above) — the name fallback only runs when IGDB
@@ -185,14 +215,14 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                                 # No IGDB match: fall back to a lone hand-added game
                                 # with the same (normalized) name, if there is one.
                                 manual = find_unique_manual_game(
-                                    db, game_name, exclude_game_ids=gog_linked_game_ids
+                                    task_db, game_name, exclude_game_ids=gog_linked_game_ids
                                 )
                                 if manual is None:
                                     return  # no IGDB match — the entry stays cached, unmatched
                                 # A concurrent match in this same run may have claimed
                                 # the game since the exclusion set was built — never
                                 # link one game to two GOG entries.
-                                if gog_repository.get_entry_by_game_id(db, manual.id) is not None:
+                                if gog_repository.get_entry_by_game_id(task_db, manual.id) is not None:
                                     return
                                 game_id = manual.id
                         else:
@@ -203,13 +233,13 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                             # unmatches a good link.
                             if current_igdb_id is None or igdb_id is None or igdb_id == current_igdb_id:
                                 return
-                            game_id = await _match_to_igdb(db, igdb_client, igdb_id)
-                        entry = gog_repository.get_entry(db, product_id)
+                            game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
+                        entry = gog_repository.get_entry(task_db, product_id)
                         if entry is not None:
-                            gog_repository.set_game_id(db, entry, game_id)
-                            db.commit()
+                            gog_repository.set_game_id(task_db, entry, game_id)
+                            task_db.commit()
                     except Exception as exc:  # noqa: BLE001 - one bad match must not abort the batch
-                        db.rollback()
+                        task_db.rollback()
                         if current_game_id is None:
                             # Phase 1 already counted this game as succeeded — a Phase 2
                             # IGDB failure means the import actually failed for it.
@@ -219,6 +249,11 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                         # re-link, so it is not an import failure — just a re-check
                         # that didn't land this run.
                     finally:
+                        # A factory that hands back the caller's own session (the
+                        # tests' `lambda: db_session`) must not be closed out from
+                        # under the run — only close a session this task owns.
+                        if task_db is not db:
+                            task_db.close()
                         matched += 1
                         report_progress(matched, len(candidates))
 
@@ -226,11 +261,14 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                 *(_match_one(product_id, name, game_id) for product_id, name, game_id in candidates)
             )
 
-        # The refresh token rotates on every refresh — persist the rotated value so
-        # the next run doesn't reuse a spent token.
-        if gog_client.refresh_token and gog_client.refresh_token != refresh_token:
-            user.gog_refresh_token = encrypt_smb_password(gog_client.refresh_token)
-            db.commit()
+        # Second save, in case the token rotated again during the run (the
+        # first save — on locked_client's exit above — already covers the refresh
+        # from the library fetch). Compare-and-swap: phase 2 makes no GOG calls,
+        # so this is a no-op unless another caller rotated past this run, in
+        # which case it must not overwrite the newer token with this client's
+        # now-stale one. The client is closed by then; the save only reads its
+        # cached token attributes, no I/O.
+        gog_service.persist_refresh_token(db, user, gog_client)
 
         return {
             "total": len(owned_games),
@@ -239,7 +277,6 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
             "failures": failures,
         }
     finally:
-        await gog_client.aclose()
         await igdb_client.aclose()
 
 
@@ -313,8 +350,13 @@ async def _download_one(
     user = db.scalars(select(User)).first()
     if user is None:
         raise GogNotConfiguredError("No user account found.")
-    client = gog_service.client_for_user(user)
-    try:
+    # The listing + downlink resolution hold the GOG refresh lock (see
+    # gog_service.locked_client): the drainer, the import job and the interactive
+    # installer routes all refresh from the same stored token, and two of them
+    # presenting it at once spends it twice. The lock is released before the
+    # actual download streams — only the refresh-then-persist sequence is
+    # serialized, not the (long) file transfer.
+    async with gog_service.locked_client(db, user) as client:
         groups = await client.get_product_downloads(row.gog_product_id)
         downlink = next(
             (
@@ -329,9 +371,6 @@ async def _download_one(
         if downlink is None:
             raise NotFoundError(f"No GOG installer file {row.file_id} for this game")
         url = await client.resolve_downlink(downlink)
-    finally:
-        gog_service.persist_refresh_token(db, user, client)
-        await client.aclose()
 
     filename = gog_download_service.filename_from_url(url, f"{row.file_id}.bin")
     gog_download_service.set_filename(db, row, filename)

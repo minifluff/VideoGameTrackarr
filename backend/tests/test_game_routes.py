@@ -12,6 +12,8 @@ from app.models.catalog import (
     Genre,
     Platform,
 )
+from app.models.epic import EpicLibraryEntry
+from app.models.gog import GogLibraryEntry
 from app.models.itad import ItadPriceCache
 from app.models.library import (
     GameProgress,
@@ -24,6 +26,8 @@ from app.models.library import (
     PlayStatus,
     Tag,
 )
+from app.models.playnite import PlayniteLibraryEntry
+from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
 from app.services import game_service
 
 
@@ -992,6 +996,30 @@ def test_get_game_detail_steam_app_id_is_null_when_unmatched(auth_client, seed_g
     assert response.json()["steamAppId"] is None
 
 
+def test_get_game_detail_exposes_igdb_rating_separate_from_user_rating(
+    auth_client, db_session, seed_game
+):
+    seed_game.igdb_rating = 82.0
+    seed_game.igdb_rating_count = 410
+    unrated = Game(igdb_id=2003, name="No Rating Game", category=GameCategory.MAIN_GAME)
+    db_session.add(unrated)
+    db_session.commit()
+
+    response = auth_client.get(f"/api/games/{seed_game.slug}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["igdbRating"] == 82.0
+    assert body["igdbRatingCount"] == 410
+    # The user rating is a different field and stays null when unrated.
+    assert body["rating"] is None
+
+    unrated_response = auth_client.get(f"/api/games/{unrated.uuid}")
+    assert unrated_response.status_code == 200
+    assert unrated_response.json()["igdbRating"] is None
+    assert unrated_response.json()["igdbRatingCount"] is None
+
+
 def test_get_game_detail_404_for_missing_game(auth_client):
     response = auth_client.get("/api/games/999999")
 
@@ -1093,6 +1121,41 @@ def test_delete_game_cascades_to_progress_sessions_notes_and_tags(auth_client, d
     assert db_session.query(GameTag).filter_by(game_id=game_id).count() == 0
     # The tag itself (a shared, global record) must survive — only the link is cascaded.
     assert db_session.query(Tag).filter_by(id=tag.id).count() == 1
+
+
+def test_delete_game_nulls_store_entry_links(auth_client, db_session, seed_game):
+    # Every store entry type keeps its row, unlinked, for the next import to
+    # re-match — none may keep a game_id pointing at the deleted row. The
+    # addon's Steam entry proves entries matched to an addon are unlinked too.
+    addon = Game(igdb_id=2002, name="Test Game DLC", category=GameCategory.DLC_ADDON, parent_game_id=seed_game.id)
+    db_session.add(addon)
+    db_session.commit()
+    db_session.add_all(
+        [
+            EpicLibraryEntry(
+                epic_catalog_item_id="item-1", epic_namespace="ns", epic_name="Test Game", game_id=seed_game.id
+            ),
+            SteamLibraryEntry(steam_app_id=100, steam_name="Test Game", game_id=seed_game.id),
+            SteamWishlistEntry(steam_app_id=101, steam_name="Test Game", game_id=seed_game.id),
+            GogLibraryEntry(gog_product_id=200, gog_name="Test Game", game_id=seed_game.id),
+            PlayniteLibraryEntry(playnite_id="playnite-1", playnite_name="Test Game", game_id=seed_game.id),
+            SteamLibraryEntry(steam_app_id=102, steam_name="Test Game DLC", game_id=addon.id),
+        ]
+    )
+    db_session.commit()
+
+    game_id = seed_game.id
+    addon_id = addon.id
+    response = auth_client.delete(f"/api/games/{game_id}")
+
+    assert response.status_code == 204
+    assert db_session.query(Game).filter(Game.id.in_([game_id, addon_id])).count() == 0
+    assert db_session.query(EpicLibraryEntry).one().game_id is None
+    assert all(entry.game_id is None for entry in db_session.query(SteamLibraryEntry).all())
+    assert db_session.query(SteamLibraryEntry).count() == 2
+    assert db_session.query(SteamWishlistEntry).one().game_id is None
+    assert db_session.query(GogLibraryEntry).one().game_id is None
+    assert db_session.query(PlayniteLibraryEntry).one().game_id is None
 
 
 def test_list_games_required_collection_id_scopes_and_still_ands_with_other_filters(

@@ -30,6 +30,21 @@ def get_uploaded_downloads_dir(game_id: int) -> Path:
     return UPLOADS_DIR / UPLOADED_INSTALLERS_SUBDIR / str(game_id)
 
 
+def clear_installer_folders() -> None:
+    """Removes every file under gog-installers/ and uploaded-installers/ — after a
+    Danger Zone database reset, when every GogDownload row is gone. Files only;
+    the directories stay, mirroring guide_service.clear_folder. This also catches
+    in-flight .part files and orphaned uploads that never got a row, which
+    per-row deletion would leave behind — an installer with no row is unreachable
+    from the UI anyway, so nothing still wanted is lost."""
+    for folder in (get_downloads_dir(), UPLOADS_DIR / UPLOADED_INSTALLERS_SUBDIR):
+        if not folder.is_dir():
+            continue
+        for path in folder.rglob("*"):
+            if path.is_file():
+                path.unlink(missing_ok=True)
+
+
 def sanitize_filename(raw: str) -> str:
     """A CDN URL basename made safe for disk — GOG installer names carry version
     info in parentheses (setup_the_witcher_3_1.32_(64bit)_(64340).exe), which is

@@ -77,8 +77,13 @@ class PublicGameDetailResponse(PublicGameSummaryResponse):
     summary: str | None
     storyline: str | None
     edition: str | None
-    # Always null: the About section's rating chip is the owner's own rating (progress data).
+    # Always null: the user's own 0-10 rating is progress data, never public. The
+    # About section's "IGDB Rating" chip reads igdb_rating below instead.
     rating: float | None
+    # IGDB members' average rating, 0-100, and how many members it is based on —
+    # public catalog data, so the share page shows it too.
+    igdb_rating: float | None
+    igdb_rating_count: int | None
     # Always null: only top-level games are public, so there's never a hierarchical parent.
     parent_game_id: int | None
     parent_game_name: str | None
@@ -134,6 +139,8 @@ def public_game_detail_from_orm(
         storyline=game.storyline,
         edition=game.edition,
         rating=None,
+        igdb_rating=game.igdb_rating,
+        igdb_rating_count=game.igdb_rating_count,
         parent_game_id=None,
         parent_game_name=None,
         parent_game_slug=None,

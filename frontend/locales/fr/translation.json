@@ -1248,6 +1248,7 @@
       "customTooltip": "Ajouté manuellement, non lié à une entrée IGDB — utilisez « Lier à IGDB » sous l'affiche pour le lier.",
       "customLabel": "Personnalisé",
       "igdbRatingLabel": "Note IGDB : {{rating}}/100",
+      "yourRatingLabel": "Votre note : {{rating}}/10",
       "forConnector": " pour ",
       "externalParentTooltip": "Absent de votre bibliothèque — ouvre la page IGDB de l'original",
       "availablePlatformsTitle": "Plateformes disponibles",

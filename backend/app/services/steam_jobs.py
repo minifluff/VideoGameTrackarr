@@ -3,6 +3,7 @@ from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -42,7 +43,7 @@ def run(
 ) -> dict[str, Any]:
     db = session_factory()
     try:
-        return asyncio.run(_import(db, report_progress or (lambda current, total: None)))
+        return asyncio.run(_import(db, session_factory, report_progress or (lambda current, total: None)))
     finally:
         db.close()
 
@@ -79,12 +80,29 @@ async def _match_to_igdb(db: Session, igdb_client: IGDBClient, igdb_id: int) -> 
     and wishlist loops below."""
     game = game_repository.get_game_by_igdb_id(db, igdb_id)
     if game is None:
-        game_with_status = await game_service.import_game_from_igdb(db, igdb_client, igdb_id)
-        game = game_with_status.game
+        try:
+            game_with_status = await game_service.import_game_from_igdb(db, igdb_client, igdb_id)
+            game = game_with_status.game
+        except IntegrityError:
+            # Two concurrent matches can import the same IGDB game at once: each
+            # task's session can't see the other's uncommitted row, so the second
+            # upsert trips the unique igdb_id. Roll back this session and re-read —
+            # the winner's commit has usually landed by now — instead of failing
+            # the match. If it hasn't landed yet, import on this session instead:
+            # the upsert re-checks by igdb_id first (see
+            # game_repository.upsert_game_from_igdb) and no await separates that
+            # check from its flush, so the re-import cannot collide again.
+            db.rollback()
+            game = game_repository.get_game_by_igdb_id(db, igdb_id)
+            if game is None:
+                game_with_status = await game_service.import_game_from_igdb(db, igdb_client, igdb_id)
+                game = game_with_status.game
     return game.id
 
 
-async def _import(db: Session, report_progress: Callable[[int, int], None]) -> dict[str, Any]:
+async def _import(
+    db: Session, session_factory: Callable[[], Session], report_progress: Callable[[int, int], None]
+) -> dict[str, Any]:
     """Fetches + caches + IGDB-matches the user's Steam library and wishlist — nothing more.
     Every run is a full check: phase 1 re-fetches the whole library from Steam, and phase 2
     re-checks every non-dismissed entry against IGDB, matched or not — so a mapping that
@@ -177,11 +195,17 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
             async def _match_one(app_id: int, game_name: str, current_game_id: int | None) -> None:
                 nonlocal succeeded, matched
                 async with semaphore:
+                    # One session per match: the run's session is not safe for
+                    # concurrent use, so one task's rollback() used to be able to
+                    # wipe another task's in-flight import (and a commit could land
+                    # another task's half-finished upsert). HTTP stays concurrent —
+                    # only each task's DB work moves onto its own session.
+                    task_db = session_factory()
                     try:
                         igdb_id = resolved.get(app_id)
                         if current_game_id is None:
                             if igdb_id is not None:
-                                game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                                game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
                             elif app_id in lookup_failed:
                                 # The IGDB lookup itself errored (already recorded as a
                                 # failure above) — the name fallback only runs when IGDB
@@ -191,14 +215,14 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                                 # No IGDB match: fall back to a lone hand-added game
                                 # with the same (normalized) name, if there is one.
                                 manual = find_unique_manual_game(
-                                    db, game_name, exclude_game_ids=steam_linked_game_ids
+                                    task_db, game_name, exclude_game_ids=steam_linked_game_ids
                                 )
                                 if manual is None:
                                     return  # no IGDB match — the entry stays cached, unmatched
                                 # A concurrent match in this same run may have claimed
                                 # the game since the exclusion set was built — never
                                 # link one game to two Steam entries.
-                                if steam_repository.get_entry_by_game_id(db, manual.id) is not None:
+                                if steam_repository.get_entry_by_game_id(task_db, manual.id) is not None:
                                     return
                                 game_id = manual.id
                         else:
@@ -209,13 +233,13 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                             # unmatches a good link.
                             if current_igdb_id is None or igdb_id is None or igdb_id == current_igdb_id:
                                 return
-                            game_id = await _match_to_igdb(db, igdb_client, igdb_id)
-                        entry = steam_repository.get_entry(db, app_id)
+                            game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
+                        entry = steam_repository.get_entry(task_db, app_id)
                         if entry is not None:
-                            steam_repository.set_game_id(db, entry, game_id)
-                            db.commit()
+                            steam_repository.set_game_id(task_db, entry, game_id)
+                            task_db.commit()
                     except Exception as exc:  # noqa: BLE001 - one bad match must not abort the batch
-                        db.rollback()
+                        task_db.rollback()
                         if current_game_id is None:
                             # Phase 1 already counted this game as succeeded — a Phase 2
                             # IGDB failure means the import actually failed for it.
@@ -225,6 +249,11 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
                         # re-link, so it is not an import failure — just a re-check
                         # that didn't land this run.
                     finally:
+                        # A factory that hands back the caller's own session (the
+                        # tests' `lambda: db_session`) must not be closed out from
+                        # under the run — only close a session this task owns.
+                        if task_db is not db:
+                            task_db.close()
                         matched += 1
                         report_progress(matched, len(candidates))
 
@@ -242,7 +271,7 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
         # already committed above.
         try:
             result["wishlist"] = await _import_wishlist(
-                db, steam_client, igdb_client, user.steam_id_64, report_progress, owned_app_ids
+                db, session_factory, steam_client, igdb_client, user.steam_id_64, report_progress, owned_app_ids
             )
         except Exception as exc:  # noqa: BLE001 - see comment above
             result["wishlist"] = {"total": 0, "succeeded": 0, "failed": 0, "failures": [], "error": str(exc)}
@@ -255,6 +284,7 @@ async def _import(db: Session, report_progress: Callable[[int, int], None]) -> d
 
 async def _import_wishlist(
     db: Session,
+    session_factory: Callable[[], Session],
     steam_client: SteamClient,
     igdb_client: IGDBClient,
     steam_id_64: str,
@@ -346,33 +376,36 @@ async def _import_wishlist(
         async def _match_one(app_id: int, steam_name: str, current_game_id: int | None) -> None:
             nonlocal succeeded, matched
             async with semaphore:
+                # One session per match, same as the owned-games loop above: the
+                # run's session is not safe for concurrent use.
+                task_db = session_factory()
                 try:
                     igdb_id = resolved.get(app_id)
                     if current_game_id is None:
                         if igdb_id is not None:
-                            game_id = await _match_to_igdb(db, igdb_client, igdb_id)
+                            game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
                         elif app_id in lookup_failed:
                             return  # lookup errored (already recorded) — no name fallback
                         else:
                             manual = find_unique_manual_game(
-                                db, steam_name, exclude_game_ids=wishlist_linked_game_ids
+                                task_db, steam_name, exclude_game_ids=wishlist_linked_game_ids
                             )
                             if manual is None:
                                 return  # no IGDB match — the entry stays cached, unmatched
-                            if steam_wishlist_repository.get_entry_by_game_id(db, manual.id) is not None:
+                            if steam_wishlist_repository.get_entry_by_game_id(task_db, manual.id) is not None:
                                 return  # claimed by another wishlist entry in this run
                             game_id = manual.id
                     else:
                         current_igdb_id = igdb_by_game_id.get(current_game_id)
                         if current_igdb_id is None or igdb_id is None or igdb_id == current_igdb_id:
                             return
-                        game_id = await _match_to_igdb(db, igdb_client, igdb_id)
-                    entry = steam_wishlist_repository.get_entry(db, app_id)
+                        game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
+                    entry = steam_wishlist_repository.get_entry(task_db, app_id)
                     if entry is not None:
-                        steam_wishlist_repository.set_game_id(db, entry, game_id)
-                        db.commit()
+                        steam_wishlist_repository.set_game_id(task_db, entry, game_id)
+                        task_db.commit()
                 except Exception as exc:  # noqa: BLE001 - one bad match must not abort the batch
-                    db.rollback()
+                    task_db.rollback()
                     if current_game_id is None:
                         # Phase 1 already counted this item as succeeded — a Phase 2
                         # IGDB failure means the import actually failed for it.
@@ -380,6 +413,10 @@ async def _import_wishlist(
                         failures.append({"gameId": app_id, "error": str(exc)})
                     # Already-linked: the old link survives, so not an import failure.
                 finally:
+                    # See the owned-games loop: never close a session this task
+                    # doesn't own (a factory returning the run's own session).
+                    if task_db is not db:
+                        task_db.close()
                     matched += 1
                     report_progress(matched, len(candidates))
 

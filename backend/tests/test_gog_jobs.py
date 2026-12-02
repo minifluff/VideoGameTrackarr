@@ -1,8 +1,11 @@
+import asyncio
 import gzip
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import respx
+from sqlalchemy.orm import Session
 
 from app.models.catalog import Game, GameCategory
 from app.models.gog import GogLibraryEntry
@@ -60,6 +63,59 @@ def test_run_caches_the_match_for_an_untracked_game(db_session, test_user, monke
     entry = gog_repository.get_entry(db_session, 1207658695)
     assert entry.game_id == game_id  # matched and cached, ready for the GOG Sync page
     assert entry.gog_name == "The Witcher 3"
+
+
+def test_run_phase2_rollback_in_one_match_does_not_wipe_another_match(db_session, test_user, monkeypatch):
+    # Same shared-Session phase-2 regression as the Steam test: each GOG match now
+    # gets its own session from the factory, so one match's rollback can't wipe
+    # another match's in-flight import. The factory must hand out a fresh session
+    # per call, like production's SessionLocal.
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return [
+            GogOwnedGame(product_id=111, name="Good Game"),
+            GogOwnedGame(product_id=222, name="Bad Game"),
+        ]
+
+    async def fake_get_igdb_ids(self, source, uids):
+        return {111: 101, 222: 202}
+
+    async def fake_import(db, igdb_client, igdb_id):
+        # Mirrors import_game_from_igdb's contract: writes the game via the passed
+        # session, commits once internally, returns an object with .game. The await
+        # between the flush and the commit stands in for the real import's IGDB
+        # awaits — the import is in flight, with uncommitted work on its session,
+        # while the other match fails.
+        if igdb_id == 202:
+            raise RuntimeError("IGDB import failed")
+        game = Game(igdb_id=igdb_id, name="Good Game", slug="good-game", category=GameCategory.MAIN_GAME)
+        db.add(game)
+        db.flush()
+        await asyncio.sleep(0)  # yield so the failing match runs mid-import
+        db.commit()
+        return SimpleNamespace(game=game)
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+    monkeypatch.setattr("app.services.game_service.import_game_from_igdb", fake_import)
+
+    result = gog_jobs.run(lambda: Session(bind=db_session.bind))
+
+    assert result == {
+        "total": 2,
+        "succeeded": 1,
+        "failed": 1,
+        "failures": [{"gameId": 222, "gameName": "Bad Game", "error": "IGDB import failed"}],
+    }
+    db_session.expire_all()
+    entry = gog_repository.get_entry(db_session, 111)
+    assert entry.game_id is not None
+    # The link must point at a game row that actually survived — on the old shared
+    # session the other match's rollback wiped the flushed insert.
+    assert db_session.get(Game, entry.game_id) is not None
+    assert db_session.get(Game, entry.game_id).igdb_id == 101
+    assert gog_repository.get_entry(db_session, 222).game_id is None  # bad game stays cached, unmatched
 
 
 def test_run_keeps_an_unmatched_game_cached(db_session, test_user, monkeypatch):
@@ -170,6 +226,56 @@ def test_run_persists_a_rotated_refresh_token(db_session, test_user, monkeypatch
     result = gog_jobs.run(lambda: db_session)
 
     assert result["succeeded"] == 1
+    db_session.expire_all()
+    user = db_session.get(User, user_id)
+    assert user is not None
+    assert user.gog_refresh_token == "refresh-rotated"
+
+
+@respx.mock
+def test_run_saves_rotated_token_before_a_later_failure(db_session, test_user, monkeypatch):
+    """Finding #2: the rotated token is persisted right after the library fetch,
+    not only at the end of the run — a crash in phase 2 must not leave the
+    account holding a spent token. The failure here is real production shape:
+    the token really rotates over respx, and the crash is an unguarded phase-2
+    lookup, not a mocked persist."""
+    from app.models.system import User
+
+    user_id = test_user.id  # captured before run() below closes db_session
+    _configure_gog(test_user, db_session)
+    respx.get(f"{GOG_AUTH_BASE}/token").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "access_token": "access-2",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+                "refresh_token": "refresh-rotated",
+                "user_id": "424242",
+            },
+        )
+    )
+    respx.get("https://embed.gog.com/account/getFilteredProducts").mock(
+        return_value=httpx.Response(
+            200, json={"totalPages": 1, "products": [{"id": 1207658695, "title": "The Witcher 3"}]}
+        )
+    )
+
+    async def fake_get_igdb_ids(self, source, uids):
+        return {}
+
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+    def _crash(*args, **kwargs):
+        raise RuntimeError("phase 2 crashed")
+
+    monkeypatch.setattr(
+        "app.services.gog_jobs.gog_repository.list_all_entries",
+        _crash,
+    )
+
+    with pytest.raises(RuntimeError, match="phase 2 crashed"):
+        gog_jobs.run(lambda: db_session)
+
     db_session.expire_all()
     user = db_session.get(User, user_id)
     assert user is not None

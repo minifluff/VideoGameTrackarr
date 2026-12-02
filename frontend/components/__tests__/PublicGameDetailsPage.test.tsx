@@ -26,6 +26,8 @@ const game: PublicGameDetail = {
   igdbUrl: "https://www.igdb.com/games/botw",
   edition: null,
   rating: null,
+  igdbRating: null,
+  igdbRatingCount: null,
   owned: true,
   wishlisted: false,
   ownedPlatforms: [],

@@ -1,5 +1,7 @@
 import enum
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -13,7 +15,7 @@ from app.models.gog import GogDownload, GogDownloadStatus, GogLibraryEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.models.system import User
 from app.repositories import game_repository, gog_repository, library_item_repository, platform_repository
-from app.services import gog_download_service, integrations_service, library_service
+from app.services import gog_download_service, integrations_service, library_service, token_refresh
 from app.services.exceptions import ConflictError, NotFoundError
 from app.services.gog_client import (
     GogAuthError,
@@ -242,10 +244,13 @@ async def connect(db: Session, user: User, redirect_url: str) -> User:
             username = await client.get_username(tokens.user_id)
     except Exception:  # noqa: BLE001 - the username is display-only; a failure here must not fail the connect
         username = None
-    user.gog_refresh_token = encrypt_smb_password(tokens.refresh_token)
-    user.gog_user_id = tokens.user_id
-    user.gog_username = username
-    db.commit()
+    # The write goes through the refresh lock: an import or drainer persisting a
+    # rotation of the old token must not land after this and orphan the new login.
+    async with token_refresh.gog_refresh_lock():
+        user.gog_refresh_token = encrypt_smb_password(tokens.refresh_token)
+        user.gog_user_id = tokens.user_id
+        user.gog_username = username
+        db.commit()
     db.refresh(user)
     return user
 
@@ -279,13 +284,51 @@ def client_for_user(user: User) -> GogClient:
     return GogClient(refresh_token=refresh_token)
 
 
+@asynccontextmanager
+async def locked_client(db: Session, user: User) -> AsyncIterator[GogClient]:
+    """A GOG client built from the stored token, holding the per-provider refresh
+    lock for the whole authenticated sequence; the rotated token is persisted
+    (compare-and-swap — see persist_refresh_token) before the lock is released,
+    and the client is closed.
+
+    The stored token is re-read inside the lock: the caller's user row may have
+    been loaded before another caller rotated and persisted, and building the
+    client from that stale value would present a spent token to GOG. EVERY
+    authenticated GOG call must go through here — the import job, the download
+    drainer, and the interactive installer routes — a lock that misses one
+    caller doesn't fix the race."""
+    async with token_refresh.gog_refresh_lock():
+        db.expire(user, ["gog_refresh_token"])
+        client = client_for_user(user)
+        try:
+            yield client
+        finally:
+            persist_refresh_token(db, user, client)
+            await client.aclose()
+
+
 def persist_refresh_token(db: Session, user: User, client: GogClient) -> None:
     """The refresh token rotates on every refresh — after any authenticated call,
-    save the rotated value back so the next call doesn't reuse a spent token."""
+    save the rotated value back so the next call doesn't reuse a spent token.
+
+    Compare-and-swap: the stored value is re-read and the write only lands when
+    it still equals the token this client was built from (or the client's current
+    token — nothing rotated, or already saved). A caller that rotated past this
+    client while it ran — the import's second save, after phase 2, is the case —
+    must not overwrite the newer token with this client's now-stale one."""
     current = client.refresh_token
-    if current and current != decrypt_smb_password(user.gog_refresh_token):
-        user.gog_refresh_token = encrypt_smb_password(current)
-        db.commit()
+    if not current:
+        return
+    db.expire(user, ["gog_refresh_token"])
+    stored = decrypt_smb_password(user.gog_refresh_token)
+    if stored == current:
+        return
+    if stored != client.initial_refresh_token:
+        # Someone else rotated past this client (or disconnected) — its token is
+        # stale; the stored (newer) one wins.
+        return
+    user.gog_refresh_token = encrypt_smb_password(current)
+    db.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -328,9 +371,8 @@ async def get_installers(db: Session, user: User, game_id: int) -> dict[str, Any
     ]
     if has_gog:
         product_id = entry.gog_product_id
-        async with client_for_user(user) as client:
+        async with locked_client(db, user) as client:
             groups = await client.get_product_downloads(product_id)
-            persist_refresh_token(db, user, client)
         downloads = {
             download.file_id: download
             for download in gog_download_service.list_downloads_for_game(db, game_id)
@@ -366,9 +408,8 @@ async def queue_download(
     download into the uploads volume). The file's size comes from the live GOG
     listing, so the queue row and the progress bar agree on the total."""
     product_id = _require_imported_product_id(db, game_id)
-    async with client_for_user(user) as client:
+    async with locked_client(db, user) as client:
         groups = await client.get_product_downloads(product_id)
-        persist_refresh_token(db, user, client)
     total_size = next(
         (
             f.size
@@ -396,9 +437,8 @@ async def queue_installer(
     a 404; each part goes through create_or_reuse_download, so already-finished
     parts stay finished and failed ones retry."""
     product_id = _require_imported_product_id(db, game_id)
-    async with client_for_user(user) as client:
+    async with locked_client(db, user) as client:
         groups = await client.get_product_downloads(product_id)
-        persist_refresh_token(db, user, client)
     installer = next(
         (
             installer
