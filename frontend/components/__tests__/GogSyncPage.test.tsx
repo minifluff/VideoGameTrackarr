@@ -4,7 +4,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "react-toastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { GogEntry } from "../../api/integrations";
+import type { GogEntry, GogWishlistEntry } from "../../api/integrations";
 import { createM3Theme } from "../../theme/createM3Theme";
 import GogSyncPage from "../GogSyncPage";
 
@@ -13,18 +13,28 @@ vi.mock("react-toastify", () => ({
 }));
 
 let gogEntries: GogEntry[] = [];
+let gogWishlistEntries: GogWishlistEntry[] = [];
 let jobsList: import("../../api/types").JobSummary[] = [];
 const syncGog = vi.fn();
+const syncGogWishlist = vi.fn();
 const ignoreGogBulk = vi.fn();
+const ignoreGogWishlistBulk = vi.fn();
 const unignoreGog = vi.fn();
+const unignoreGogWishlist = vi.fn();
 const idleMutation = () => ({ mutateAsync: vi.fn(), isPending: false });
 vi.mock("../../hooks/useIntegrations", () => ({
   useGogEntries: () => ({ data: gogEntries }),
+  useGogWishlistEntries: () => ({ data: gogWishlistEntries }),
   useSyncGogEntries: () => ({ mutateAsync: syncGog, isPending: false }),
+  useSyncGogWishlistEntries: () => ({ mutateAsync: syncGogWishlist, isPending: false }),
   useIgnoreGogEntry: () => idleMutation(),
+  useIgnoreGogWishlistEntry: () => idleMutation(),
   useIgnoreGogEntries: () => ({ mutateAsync: ignoreGogBulk, isPending: false }),
+  useIgnoreGogWishlistEntries: () => ({ mutateAsync: ignoreGogWishlistBulk, isPending: false }),
   useUnignoreGogEntry: () => ({ mutateAsync: unignoreGog, isPending: false }),
+  useUnignoreGogWishlistEntry: () => ({ mutateAsync: unignoreGogWishlist, isPending: false }),
   useUnlinkGogEntry: () => idleMutation(),
+  useUnlinkGogWishlistEntry: () => idleMutation(),
 }));
 // The real useInvalidateOnJobFinish stays in play (via importOriginal) so the
 // import-finish refetch is genuinely wired; only the single-job status
@@ -45,6 +55,23 @@ vi.mock("../RelinkGogEntryDialog", () => ({
 }));
 
 function entry(productId: number, name: string, status: GogEntry["status"]): GogEntry {
+  return {
+    gogProductId: productId,
+    gogName: name,
+    status,
+    gameId: status === "no_match" ? null : productId,
+    gameName: status === "no_match" ? null : name,
+    gameSlug: null,
+    gameCoverUrl: null,
+    parentGameId: null,
+  };
+}
+
+function wishlistEntry(
+  productId: number,
+  name: string,
+  status: GogWishlistEntry["status"]
+): GogWishlistEntry {
   return {
     gogProductId: productId,
     gogName: name,
@@ -91,7 +118,9 @@ describe("GogSyncPage select all", { timeout: 20_000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     syncGog.mockResolvedValue({ synced: 30, failed: 0, failures: [] });
+    syncGogWishlist.mockResolvedValue({ synced: 0, failed: 0, failures: [] });
     gogEntries = makeEntries(30);
+    gogWishlistEntries = [];
   });
 
   it("offers to select every syncable entry once the page is selected, and syncs them all", async () => {
@@ -143,6 +172,7 @@ describe("GogSyncPage Hide synced", { timeout: 20_000 }, () => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
     gogEntries = makeMostlySyncedEntries();
+    gogWishlistEntries = [];
   });
 
   it("hides up-to-date and ignored rows but keeps No catalog match", () => {
@@ -197,6 +227,7 @@ describe("GogSyncPage Ignore selected and Un-ignore", { timeout: 20_000 }, () =>
     vi.clearAllMocks();
     window.sessionStorage.clear();
     gogEntries = [];
+    gogWishlistEntries = [];
   });
 
   it("ignores the selected entries after confirming", async () => {
@@ -280,6 +311,7 @@ describe("GogSyncPage import progress", { timeout: 20_000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     gogEntries = [];
+    gogWishlistEntries = [];
   });
 
   it("shows the progress bar and counts under the import button while importing", () => {
@@ -320,7 +352,9 @@ describe("GogSyncPage row actions", { timeout: 20_000 }, () => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
     syncGog.mockResolvedValue({ synced: 1, failed: 0, failures: [] });
+    syncGogWishlist.mockResolvedValue({ synced: 1, failed: 0, failures: [] });
     gogEntries = [];
+    gogWishlistEntries = [];
   });
 
   it("syncs one row from its own Sync button", async () => {
@@ -358,6 +392,7 @@ describe("GogSyncPage Ignored only", { timeout: 20_000 }, () => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
     gogEntries = [];
+    gogWishlistEntries = [];
   });
 
   const ignoredOnlyCheckbox = () => screen.getByLabelText("Ignored only");
@@ -435,5 +470,135 @@ describe("GogSyncPage hideHeading", () => {
     renderPage();
 
     expect(screen.getByRole("heading", { name: "GOG Sync" })).toBeInTheDocument();
+  });
+});
+
+describe("GogSyncPage wishlist", { timeout: 20_000 }, () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.sessionStorage.clear();
+    gogEntries = [];
+    gogWishlistEntries = [];
+    syncGog.mockResolvedValue({ synced: 1, failed: 0, failures: [] });
+    syncGogWishlist.mockResolvedValue({ synced: 1, failed: 0, failures: [] });
+  });
+
+  it("shows owned and wishlist rows in one table, labelled by GOG Status", () => {
+    gogEntries = [entry(100, "Owned New", "new")];
+    gogWishlistEntries = [wishlistEntry(200, "Wishlisted New", "new")];
+    renderPage();
+
+    expect(screen.getByText("Owned New")).toBeInTheDocument();
+    expect(screen.getByText("Wishlisted New")).toBeInTheDocument();
+    expect(screen.getByText("GOG Status")).toBeInTheDocument();
+    expect(screen.getAllByText("Owned")).toHaveLength(1);
+    expect(screen.getAllByText("Wishlisted")).toHaveLength(1);
+    expect(screen.getByText("GOG Library & Wishlist")).toBeInTheDocument();
+  });
+
+  it("hides already-wishlisted rows while Hide synced is on", () => {
+    gogEntries = [entry(100, "Owned New", "new")];
+    gogWishlistEntries = [wishlistEntry(200, "Wishlisted Done", "already_wishlisted")];
+    renderPage();
+
+    expect(screen.getByText("Owned New")).toBeInTheDocument();
+    expect(screen.queryByText("Wishlisted Done")).not.toBeInTheDocument();
+
+    fireEvent.click(hideSyncedSwitch());
+    expect(screen.getByText("Wishlisted Done")).toBeInTheDocument();
+    expect(screen.getByText("Already wishlisted")).toBeInTheDocument();
+  });
+
+  it("syncs a wishlist row through the wishlist mutation, not the owned one", async () => {
+    gogWishlistEntries = [wishlistEntry(200, "Wishlisted New", "new")];
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText('Sync "Wishlisted New"?')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('This will add "Wishlisted New" to your Wishlist (GOG Galaxy, Digital, GOG).')
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sync" }));
+
+    await waitFor(() => expect(syncGogWishlist).toHaveBeenCalledWith([200]));
+    expect(syncGog).not.toHaveBeenCalled();
+  });
+
+  it("splits a mixed bulk sync across the owned and wishlist mutations", async () => {
+    gogEntries = [entry(100, "Owned New", "new")];
+    gogWishlistEntries = [wishlistEntry(200, "Wishlisted New", "new")];
+    renderPage();
+
+    fireEvent.click(headerCheckbox());
+    fireEvent.click(screen.getByRole("button", { name: "Sync selected" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Sync 2 entries?")).toBeInTheDocument();
+    // One line per game, each saying which list it comes from.
+    expect(within(dialog).getByText(/1 new game to your library/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/1 game to your wishlist/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sync" }));
+
+    await waitFor(() => expect(syncGog).toHaveBeenCalledWith([100]));
+    await waitFor(() => expect(syncGogWishlist).toHaveBeenCalledWith([200]));
+  });
+
+  it("nests a wishlisted DLC under its owned parent, across sources", () => {
+    gogEntries = [entry(5000, "Base Game", "up_to_date")];
+    gogWishlistEntries = [
+      { ...wishlistEntry(5001, "Base Game DLC", "new"), parentGameId: 5000 },
+    ];
+    renderPage();
+
+    // Hide synced is on by default — the parent stays visible because its DLC
+    // still needs syncing, even though the DLC is on the wishlist.
+    expect(screen.getByText("Base Game")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show DLC" }));
+    expect(screen.getByText("Base Game DLC")).toBeInTheDocument();
+    const dlcRow = screen.getByText("Base Game DLC").closest("tr") as HTMLElement;
+    expect(within(dlcRow).getByText("Wishlisted")).toBeInTheDocument();
+  });
+
+  it("ignores a wishlist row through the wishlist mutation", async () => {
+    gogWishlistEntries = [wishlistEntry(200, "Wishlisted New", "new")];
+    ignoreGogWishlistBulk.mockResolvedValue({ ignored: 1, failed: 0, failures: [] });
+    renderPage();
+
+    fireEvent.click(headerCheckbox());
+    fireEvent.click(screen.getByRole("button", { name: "Ignore selected" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ignore" }));
+
+    await waitFor(() => expect(ignoreGogWishlistBulk).toHaveBeenCalledWith([200]));
+    expect(ignoreGogBulk).not.toHaveBeenCalled();
+  });
+
+  it("refetches the wishlist entries when the import finishes", async () => {
+    const runningJob = {
+      id: "gog_import",
+      run: {
+        status: "running" as const,
+        startedAt: null,
+        finishedAt: null,
+        result: null,
+        error: null,
+        progress: null,
+      },
+      schedule: { enabled: false, cronExpression: null, nextRunAt: null, timezone: null },
+    };
+    const finishedJob = {
+      ...runningJob,
+      run: { ...runningJob.run, status: "completed" as const, finishedAt: "2026-11-13T10:00:00Z" },
+    };
+    jobsList = [runningJob];
+    const { rerenderPage, queryClient } = renderPage();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    jobsList = [finishedJob];
+    rerenderPage();
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["gog-wishlist-entries"] });
+    });
   });
 });

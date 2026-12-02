@@ -3,7 +3,13 @@ import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "react-toastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EpicEntry, GogEntry, SteamEntry, SteamWishlistEntry } from "../../api/integrations";
+import type {
+  EpicEntry,
+  GogEntry,
+  GogWishlistEntry,
+  SteamEntry,
+  SteamWishlistEntry,
+} from "../../api/integrations";
 import type { GameDetail } from "../../api/types";
 import { createM3Theme } from "../../theme/createM3Theme";
 import RelinkEpicEntryDialog from "../RelinkEpicEntryDialog";
@@ -25,6 +31,7 @@ vi.mock("../../hooks/useGames", () => ({
 }));
 
 const relinkGog = vi.fn();
+const relinkGogWishlist = vi.fn();
 const relinkSteam = vi.fn();
 const relinkSteamWishlist = vi.fn();
 const relinkEpic = vi.fn();
@@ -34,6 +41,7 @@ const idleRelink = (fn: (...args: never[]) => unknown) => ({
 });
 vi.mock("../../hooks/useIntegrations", () => ({
   useRelinkGogEntry: () => idleRelink(relinkGog),
+  useRelinkGogWishlistEntry: () => idleRelink(relinkGogWishlist),
   useRelinkSteamEntry: () => idleRelink(relinkSteam),
   useRelinkSteamWishlistEntry: () => idleRelink(relinkSteamWishlist),
   useRelinkEpicEntry: () => idleRelink(relinkEpic),
@@ -117,6 +125,19 @@ function gogEntry(productId: number, name: string): GogEntry {
   };
 }
 
+function gogWishlistEntry(productId: number, name: string): GogWishlistEntry {
+  return {
+    gogProductId: productId,
+    gogName: name,
+    status: "new",
+    gameId: productId,
+    gameName: name,
+    gameSlug: null,
+    gameCoverUrl: null,
+    parentGameId: null,
+  };
+}
+
 function steamEntry(appId: number, name: string): SteamEntry {
   return {
     steamAppId: appId,
@@ -166,13 +187,14 @@ describe("Relink entry dialogs", () => {
     vi.clearAllMocks();
     searchResults = [];
     relinkGog.mockResolvedValue({});
+    relinkGogWishlist.mockResolvedValue({});
     relinkSteam.mockResolvedValue({});
     relinkSteamWishlist.mockResolvedValue({});
     relinkEpic.mockResolvedValue({});
   });
 
   describe("RelinkGogEntryDialog", () => {
-    const target = { entry: gogEntry(42, "Hollow Knight") };
+    const target = { source: "owned" as const, entry: gogEntry(42, "Hollow Knight") };
 
     it("prefills the search from the entry name with the label visible and room above the field", async () => {
       renderWithTheme(<RelinkGogEntryDialog target={target} onClose={() => undefined} />);
@@ -222,6 +244,26 @@ describe("Relink entry dialogs", () => {
       await waitFor(() =>
         expect(relinkGog).toHaveBeenCalledWith({ gogProductId: 42, gameId: 5 })
       );
+      expect(toast.success).toHaveBeenCalledWith("Linked to the new game.", expect.anything());
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it("relinks a wishlist entry through the wishlist mutation, not the owned one", async () => {
+      const wishlistTarget = {
+        source: "wishlist" as const,
+        entry: gogWishlistEntry(43, "Hollow Knight 2"),
+      };
+      searchResults = [{ id: 5, name: "Hollow Knight 2" }];
+      const onClose = vi.fn();
+      renderWithTheme(<RelinkGogEntryDialog target={wishlistTarget} onClose={onClose} />);
+
+      await screen.findByRole("dialog");
+      fireEvent.click(screen.getByRole("button", { name: "Link: Hollow Knight 2" }));
+
+      await waitFor(() =>
+        expect(relinkGogWishlist).toHaveBeenCalledWith({ gogProductId: 43, gameId: 5 })
+      );
+      expect(relinkGog).not.toHaveBeenCalled();
       expect(toast.success).toHaveBeenCalledWith("Linked to the new game.", expect.anything());
       expect(onClose).toHaveBeenCalled();
     });

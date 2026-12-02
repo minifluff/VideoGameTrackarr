@@ -6,7 +6,7 @@ import respx
 from app.core.config import get_settings
 from app.models.catalog import Game, GameCategory, Platform
 from app.models.epic import EpicLibraryEntry
-from app.models.gog import GogLibraryEntry
+from app.models.gog import GogLibraryEntry, GogWishlistEntry
 from app.models.library import GameProgress, LibraryItem, LibraryStatus, MediaFormat
 from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
 
@@ -858,6 +858,7 @@ def _seed_reset_fixture(db_session, seed_platform):
     )
     db_session.add(SteamWishlistEntry(steam_app_id=221, steam_name="Portal"))
     db_session.add(GogLibraryEntry(gog_product_id=1207658695, gog_name="The Witcher 3"))
+    db_session.add(GogWishlistEntry(gog_product_id=1207658885, gog_name="Cyberpunk 2077"))
     db_session.add(
         EpicLibraryEntry(
             epic_catalog_item_id="item-1", epic_namespace="ns-item-1", epic_name="Control"
@@ -901,8 +902,9 @@ def test_reset_gog_import_deletes_gog_entries_only(auth_client, db_session, seed
     response = auth_client.post("/api/integrations/gog/reset-import")
 
     assert response.status_code == 200
-    assert response.json() == {"cleared": 1}
+    assert response.json() == {"cleared": 2}
     assert db_session.query(GogLibraryEntry).count() == 0
+    assert db_session.query(GogWishlistEntry).count() == 0
     assert db_session.query(SteamLibraryEntry).count() == 1
     assert db_session.query(SteamWishlistEntry).count() == 1
     assert db_session.query(EpicLibraryEntry).count() == 1

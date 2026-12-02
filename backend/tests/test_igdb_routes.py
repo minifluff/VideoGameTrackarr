@@ -7,7 +7,7 @@ from PIL import Image
 from app.core.config import UPLOADS_DIR
 from app.models.catalog import Game, GameCategory
 from app.models.epic import EpicLibraryEntry
-from app.models.gog import GogLibraryEntry
+from app.models.gog import GogLibraryEntry, GogWishlistEntry
 from app.models.library import GameProgress, GameTag, LibraryItem, LibraryStatus, Note, PlayStatus, Tag
 from app.models.playnite import PlayniteLibraryEntry
 from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
@@ -667,6 +667,7 @@ def test_merge_into_igdb_moves_every_store_entry_to_the_target(auth_client, db_s
             SteamLibraryEntry(steam_app_id=101, steam_name="112 Operator", game_id=manual_game.id),
             SteamWishlistEntry(steam_app_id=102, steam_name="112 Operator", game_id=manual_game.id),
             GogLibraryEntry(gog_product_id=200, gog_name="112 Operator", game_id=manual_game.id),
+            GogWishlistEntry(gog_product_id=201, gog_name="112 Operator", game_id=manual_game.id),
             PlayniteLibraryEntry(playnite_id="playnite-1", playnite_name="112 Operator", game_id=manual_game.id),
         ]
     )
@@ -681,6 +682,7 @@ def test_merge_into_igdb_moves_every_store_entry_to_the_target(auth_client, db_s
     assert steam_entries == {100: seed_game.id, 101: seed_game.id}
     assert db_session.query(SteamWishlistEntry).one().game_id == seed_game.id
     assert db_session.query(GogLibraryEntry).one().game_id == seed_game.id
+    assert db_session.query(GogWishlistEntry).one().game_id == seed_game.id
     assert db_session.query(PlayniteLibraryEntry).one().game_id == seed_game.id
 
 

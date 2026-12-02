@@ -25,6 +25,7 @@ from app.schemas.integrations import (
     GogStatusResponse,
     GogStoreDetailsResponse,
     GogSyncResultResponse,
+    GogWishlistEntryResponse,
     IgnoreResultResponse,
     ImportResetResponse,
     IntegrationsStatusResponse,
@@ -52,6 +53,7 @@ from app.services import (
     epic_service,
     gog_jobs,
     gog_service,
+    gog_wishlist_service,
     import_reset_service,
     integrations_service,
     playnite_service,
@@ -308,6 +310,61 @@ def get_gog_entries(db: Session = Depends(get_db)) -> list[GogEntryResponse]:
 @router.post("/api/integrations/gog/sync", response_model=GogSyncResultResponse)
 def sync_gog_entries(payload: SyncGogEntriesRequest, db: Session = Depends(get_db)) -> GogSyncResultResponse:
     return GogSyncResultResponse.model_validate(gog_service.sync_entries(db, payload.gog_product_ids))
+
+
+# --- GOG wishlist --------------------------------------------------------------------------
+# Mirrors the Steam wishlist routes above. This block sits above every
+# /gog/{gog_product_id}/... route: declared after them, "/gog/wishlist/ignore"
+# would match "/gog/{gog_product_id}/ignore" first and fail with a 422 on "wishlist".
+@router.get("/api/integrations/gog/wishlist/entries", response_model=list[GogWishlistEntryResponse])
+def get_gog_wishlist_entries(db: Session = Depends(get_db)) -> list[GogWishlistEntryResponse]:
+    return [_gog_wishlist_entry_response(item) for item in gog_wishlist_service.list_entries(db)]
+
+
+@router.post("/api/integrations/gog/wishlist/sync", response_model=GogSyncResultResponse)
+def sync_gog_wishlist_entries(
+    payload: SyncGogEntriesRequest, db: Session = Depends(get_db)
+) -> GogSyncResultResponse:
+    return GogSyncResultResponse.model_validate(gog_wishlist_service.sync_entries(db, payload.gog_product_ids))
+
+
+@router.post("/api/integrations/gog/wishlist/ignore", response_model=GogIgnoreResultResponse)
+def ignore_gog_wishlist_entries(
+    payload: SyncGogEntriesRequest, db: Session = Depends(get_db)
+) -> GogIgnoreResultResponse:
+    return GogIgnoreResultResponse.model_validate(gog_wishlist_service.ignore_entries(db, payload.gog_product_ids))
+
+
+@router.post(
+    "/api/integrations/gog/wishlist/{gog_product_id}/ignore", response_model=GogWishlistEntryResponse
+)
+def ignore_gog_wishlist_entry(gog_product_id: int, db: Session = Depends(get_db)) -> GogWishlistEntryResponse:
+    return _gog_wishlist_entry_response(gog_wishlist_service.ignore_entry(db, gog_product_id))
+
+
+@router.post(
+    "/api/integrations/gog/wishlist/{gog_product_id}/unignore", response_model=GogWishlistEntryResponse
+)
+def unignore_gog_wishlist_entry(
+    gog_product_id: int, db: Session = Depends(get_db)
+) -> GogWishlistEntryResponse:
+    return _gog_wishlist_entry_response(gog_wishlist_service.unignore_entry(db, gog_product_id))
+
+
+@router.post(
+    "/api/integrations/gog/wishlist/{gog_product_id}/relink", response_model=GogWishlistEntryResponse
+)
+def relink_gog_wishlist_entry(
+    gog_product_id: int, payload: RelinkGogEntryRequest, db: Session = Depends(get_db)
+) -> GogWishlistEntryResponse:
+    return _gog_wishlist_entry_response(gog_wishlist_service.relink_entry(db, gog_product_id, payload.game_id))
+
+
+@router.post(
+    "/api/integrations/gog/wishlist/{gog_product_id}/unlink", response_model=GogWishlistEntryResponse
+)
+def unlink_gog_wishlist_entry(gog_product_id: int, db: Session = Depends(get_db)) -> GogWishlistEntryResponse:
+    return _gog_wishlist_entry_response(gog_wishlist_service.unlink_entry(db, gog_product_id))
 
 
 # The bulk Ignore route sits above every /gog/{gog_product_id}/... route: declared after
@@ -568,6 +625,21 @@ def _epic_entry_response(db: Session, item: epic_service.EpicEntryWithStatus) ->
         # Always the platform the row will land on: the stored tag-decided platform,
         # else the platform picked for Epic Store Sync, resolved server-side.
         platform_name=epic_service.effective_platform(db, entry).name,
+    )
+
+
+def _gog_wishlist_entry_response(item: "gog_wishlist_service.GogWishlistEntryWithStatus") -> GogWishlistEntryResponse:
+    entry = item.entry
+    game = entry.game
+    return GogWishlistEntryResponse(
+        gog_product_id=entry.gog_product_id,
+        gog_name=entry.gog_name,
+        status=item.status.value,
+        game_id=game.id if game else None,
+        game_name=game.name if game else None,
+        game_slug=game.slug if game else None,
+        game_cover_url=game.cover_url if game else None,
+        parent_game_id=game.parent_game_id if game else None,
     )
 
 

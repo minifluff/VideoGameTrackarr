@@ -54,12 +54,22 @@ def test_run_caches_the_match_for_an_untracked_game(db_session, test_user, monke
         assert uids == [1207658695]
         return {1207658695: 233}
 
+    async def fake_get_wishlist_ids(self):
+        return []
+
     monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
     monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     result = gog_jobs.run(lambda: db_session)
 
-    assert result == {"total": 1, "succeeded": 1, "failed": 0, "failures": []}
+    assert result == {
+        "total": 1,
+        "succeeded": 1,
+        "failed": 0,
+        "failures": [],
+        "wishlist": {"total": 0, "succeeded": 0, "failed": 0, "failures": []},
+    }
     entry = gog_repository.get_entry(db_session, 1207658695)
     assert entry.game_id == game_id  # matched and cached, ready for the GOG Sync page
     assert entry.gog_name == "The Witcher 3"
@@ -96,7 +106,11 @@ def test_run_phase2_rollback_in_one_match_does_not_wipe_another_match(db_session
         db.commit()
         return SimpleNamespace(game=game)
 
+    async def fake_get_wishlist_ids(self):
+        return []
+
     monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
     monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
     monkeypatch.setattr("app.services.game_service.import_game_from_igdb", fake_import)
 
@@ -107,6 +121,7 @@ def test_run_phase2_rollback_in_one_match_does_not_wipe_another_match(db_session
         "succeeded": 1,
         "failed": 1,
         "failures": [{"gameId": 222, "gameName": "Bad Game", "error": "IGDB import failed"}],
+        "wishlist": {"total": 0, "succeeded": 0, "failed": 0, "failures": []},
     }
     db_session.expire_all()
     entry = gog_repository.get_entry(db_session, 111)
@@ -127,7 +142,11 @@ def test_run_keeps_an_unmatched_game_cached(db_session, test_user, monkeypatch):
     async def fake_get_igdb_ids(self, source, uids):
         return {}
 
+    async def fake_get_wishlist_ids(self):
+        return []
+
     monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
     monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     result = gog_jobs.run(lambda: db_session)
@@ -157,7 +176,11 @@ def test_run_isolates_a_per_game_failure(db_session, test_user, monkeypatch):
             raise RuntimeError("IGDB is down")
         return 245
 
+    async def fake_get_wishlist_ids(self):
+        return []
+
     monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
     monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
     monkeypatch.setattr(IGDBClient, "get_igdb_id_for_external", fake_get_igdb_id)
 
@@ -182,7 +205,11 @@ def test_run_skips_matching_for_an_ignored_entry(db_session, test_user, monkeypa
     async def fake_get_igdb_ids(self, source, uids):
         raise AssertionError("ignored entries must not be matched")
 
+    async def fake_get_wishlist_ids(self):
+        return []
+
     monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
     monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
 
     result = gog_jobs.run(lambda: db_session)
@@ -216,6 +243,9 @@ def test_run_persists_a_rotated_refresh_token(db_session, test_user, monkeypatch
         return_value=httpx.Response(
             200, json={"totalPages": 1, "products": [{"id": 1207658695, "title": "The Witcher 3"}]}
         )
+    )
+    respx.get("https://embed.gog.com/user/wishlist.json").mock(
+        return_value=httpx.Response(200, json={"wishlist": {}})
     )
 
     async def fake_get_igdb_ids(self, source, uids):
@@ -586,3 +616,242 @@ def test_download_drain_still_fails_a_truncated_file(
     failed = gog_download_service.get_download(db_session, 1207658695, "en1installer0")
     assert failed.status == GogDownloadStatus.FAILED
     assert failed.error
+
+
+# --- GOG wishlist import (phase 2 of the same gog_import job) ---------------------------
+
+
+def test_run_imports_the_wishlist_and_matches_it(db_session, test_user, monkeypatch):
+    game = _seed_game(db_session, igdb_id=233, name="The Witcher 3")
+    game_id = game.id
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return []
+
+    async def fake_get_wishlist_ids(self):
+        return [1207658695]
+
+    async def fake_get_product_titles(self, ids):
+        assert ids == [1207658695]
+        return {1207658695: "The Witcher 3"}
+
+    async def fake_get_igdb_ids(self, source, uids):
+        assert source == EXTERNAL_SOURCE_GOG
+        assert uids == [1207658695]
+        return {1207658695: 233}
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+    monkeypatch.setattr(GogClient, "get_product_titles", fake_get_product_titles)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+
+    result = gog_jobs.run(lambda: db_session)
+
+    assert result["total"] == 0  # owned phase ran with an empty library
+    assert result["wishlist"] == {"total": 1, "succeeded": 1, "failed": 0, "failures": []}
+    from app.repositories import gog_wishlist_repository
+
+    entry = gog_wishlist_repository.get_entry(db_session, 1207658695)
+    assert entry is not None
+    assert entry.game_id == game_id  # matched and cached, ready for the GOG Sync page
+    assert entry.gog_name == "The Witcher 3"
+
+
+def test_run_wishlist_keeps_an_unmatched_game_cached(db_session, test_user, monkeypatch):
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return []
+
+    async def fake_get_wishlist_ids(self):
+        return [1207658695]
+
+    async def fake_get_product_titles(self, ids):
+        return {1207658695: "The Witcher 3"}
+
+    async def fake_get_igdb_ids(self, source, uids):
+        return {}
+
+    async def fake_get_igdb_ids_for_names(self, names):
+        return {}
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+    monkeypatch.setattr(GogClient, "get_product_titles", fake_get_product_titles)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_game_names", fake_get_igdb_ids_for_names)
+
+    result = gog_jobs.run(lambda: db_session)
+
+    assert result["wishlist"]["succeeded"] == 1
+    from app.repositories import gog_wishlist_repository
+
+    entry = gog_wishlist_repository.get_entry(db_session, 1207658695)
+    assert entry.game_id is None  # no IGDB match — stays cached, unmatched
+    assert entry.gog_name == "The Witcher 3"
+
+
+def test_run_wishlist_uses_a_placeholder_name_when_titles_are_missing(db_session, test_user, monkeypatch):
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return []
+
+    async def fake_get_wishlist_ids(self):
+        return [1207658695]
+
+    async def fake_get_product_titles(self, ids):
+        return {}  # titles endpoint didn't know this product
+
+    async def fake_get_igdb_ids(self, source, uids):
+        return {}
+
+    async def fake_get_igdb_ids_for_names(self, names):
+        return {}
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+    monkeypatch.setattr(GogClient, "get_product_titles", fake_get_product_titles)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_game_names", fake_get_igdb_ids_for_names)
+
+    gog_jobs.run(lambda: db_session)
+
+    from app.repositories import gog_wishlist_repository
+
+    entry = gog_wishlist_repository.get_entry(db_session, 1207658695)
+    assert entry.gog_name == "GOG product 1207658695"
+
+
+def test_run_prunes_a_wishlist_row_whose_product_is_now_owned(db_session, test_user, monkeypatch):
+    # The game was wishlisted, then bought: the owned import caches it, and the
+    # stale wishlist row goes away so the game doesn't live in both lists.
+    game = _seed_game(db_session, igdb_id=233, name="The Witcher 3")
+    from app.models.gog import GogWishlistEntry
+
+    db_session.add(GogWishlistEntry(gog_product_id=1207658695, gog_name="The Witcher 3", game_id=game.id))
+    db_session.commit()
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return [GogOwnedGame(product_id=1207658695, name="The Witcher 3")]
+
+    async def fake_get_wishlist_ids(self):
+        return [1207658695]
+
+    async def fake_get_product_titles(self, ids):
+        return {1207658695: "The Witcher 3"}
+
+    async def fake_get_igdb_ids(self, source, uids):
+        return {1207658695: 233}
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+    monkeypatch.setattr(GogClient, "get_product_titles", fake_get_product_titles)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+
+    gog_jobs.run(lambda: db_session)
+
+    from app.repositories import gog_wishlist_repository
+
+    assert gog_wishlist_repository.get_entry(db_session, 1207658695) is None
+    assert gog_repository.get_entry(db_session, 1207658695) is not None
+
+
+def test_run_prunes_wishlist_rows_removed_from_the_wishlist(db_session, test_user, monkeypatch):
+    from app.models.gog import GogWishlistEntry
+
+    db_session.add(GogWishlistEntry(gog_product_id=222, gog_name="Removed Game", game_id=None))
+    db_session.commit()
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return []
+
+    async def fake_get_wishlist_ids(self):
+        return [111]  # non-empty: 222 was really removed, not a failed fetch
+
+    async def fake_get_product_titles(self, ids):
+        return {111: "Kept Game"}
+
+    async def fake_get_igdb_ids(self, source, uids):
+        return {}
+
+    async def fake_get_igdb_ids_for_names(self, names):
+        return {}
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+    monkeypatch.setattr(GogClient, "get_product_titles", fake_get_product_titles)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_game_names", fake_get_igdb_ids_for_names)
+
+    gog_jobs.run(lambda: db_session)
+
+    from app.repositories import gog_wishlist_repository
+
+    assert gog_wishlist_repository.get_entry(db_session, 222) is None
+    assert gog_wishlist_repository.get_entry(db_session, 111) is not None
+
+
+def test_run_does_not_prune_when_the_wishlist_fetch_is_empty(db_session, test_user, monkeypatch):
+    # An empty fetch is ambiguous — a genuinely empty wishlist, or a fetch that
+    # silently returned nothing. Never prune on it: deleting the cache on a bad
+    # fetch would lose every wishlist match.
+    from app.models.gog import GogWishlistEntry
+
+    db_session.add(GogWishlistEntry(gog_product_id=222, gog_name="Kept Game", game_id=None))
+    db_session.commit()
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return []
+
+    async def fake_get_wishlist_ids(self):
+        return []
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+
+    gog_jobs.run(lambda: db_session)
+
+    from app.repositories import gog_wishlist_repository
+
+    assert gog_wishlist_repository.get_entry(db_session, 222) is not None
+
+
+def test_run_isolates_a_wishlist_failure_from_the_owned_import(db_session, test_user, monkeypatch):
+    game = _seed_game(db_session, igdb_id=233, name="The Witcher 3")
+    game_id = game.id
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return [GogOwnedGame(product_id=1207658695, name="The Witcher 3")]
+
+    async def fake_get_wishlist_ids(self):
+        raise RuntimeError("wishlist endpoint is down")
+
+    async def fake_get_igdb_ids(self, source, uids):
+        return {1207658695: 233}
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+
+    result = gog_jobs.run(lambda: db_session)
+
+    # The owned import still succeeded and matched; only the wishlist phase failed.
+    assert result["total"] == 1
+    assert result["succeeded"] == 1
+    assert result["failed"] == 0
+    # The wishlist phase records its own phase-level error — zero games failed,
+    # the phase did — and the owned results above stand.
+    assert result["wishlist"] == {
+        "total": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "failures": [],
+        "error": "wishlist endpoint is down",
+    }
+    assert gog_repository.get_entry(db_session, 1207658695).game_id == game_id

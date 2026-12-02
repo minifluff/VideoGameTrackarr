@@ -12,6 +12,7 @@ import {
   getGogInstallers,
   getGogInstallerFileLink,
   getGogStatus,
+  getGogWishlistEntries,
   getIntegrationsStatus,
   getSteamEntries,
   getSteamWishlistEntries,
@@ -19,6 +20,8 @@ import {
   ignoreEpicEntry,
   ignoreGogEntries,
   ignoreGogEntry,
+  ignoreGogWishlistEntries,
+  ignoreGogWishlistEntry,
   ignoreSteamEntry,
   ignoreSteamEntries,
   queueGogInstallerDownload,
@@ -28,19 +31,23 @@ import {
   resetSteamImport,
   unignoreEpicEntry,
   unignoreGogEntry,
+  unignoreGogWishlistEntry,
   unignoreSteamEntry,
   ignoreSteamWishlistEntry,
   ignoreSteamWishlistEntries,
   unignoreSteamWishlistEntry,
   relinkGogEntry,
+  relinkGogWishlistEntry,
   relinkSteamEntry,
   relinkSteamWishlistEntry,
   syncEpicEntries,
   syncGogEntries,
+  syncGogWishlistEntries,
   syncSteamEntries,
   syncSteamWishlistEntries,
   unlinkEpicEntry,
   unlinkGogEntry,
+  unlinkGogWishlistEntry,
   unlinkSteamEntry,
   unlinkSteamWishlistEntry,
   updateEpicMobileSyncPlatform,
@@ -272,6 +279,62 @@ export function useUnlinkGogEntry() {
   });
 }
 
+export function useGogWishlistEntries() {
+  return useQuery({ queryKey: ["gog-wishlist-entries"], queryFn: getGogWishlistEntries });
+}
+
+export function useSyncGogWishlistEntries() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: syncGogWishlistEntries,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["gog-wishlist-entries"] });
+      queryClient.invalidateQueries({ queryKey: ["games"] });
+    },
+  });
+}
+
+export function useIgnoreGogWishlistEntry() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ignoreGogWishlistEntry,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gog-wishlist-entries"] }),
+  });
+}
+
+export function useIgnoreGogWishlistEntries() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ignoreGogWishlistEntries,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gog-wishlist-entries"] }),
+  });
+}
+
+export function useUnignoreGogWishlistEntry() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: unignoreGogWishlistEntry,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gog-wishlist-entries"] }),
+  });
+}
+
+export function useRelinkGogWishlistEntry() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ gogProductId, gameId }: { gogProductId: number; gameId: number }) =>
+      relinkGogWishlistEntry(gogProductId, gameId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gog-wishlist-entries"] }),
+  });
+}
+
+export function useUnlinkGogWishlistEntry() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: unlinkGogWishlistEntry,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gog-wishlist-entries"] }),
+  });
+}
+
 export function useGogInstallers(gameId: number, enabled = true) {
   return useQuery({
     queryKey: ["gog-installers", gameId],
@@ -425,7 +488,10 @@ export function useResetGogImport() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: resetGogImport,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gog-entries"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["gog-entries"] });
+      queryClient.invalidateQueries({ queryKey: ["gog-wishlist-entries"] });
+    },
   });
 }
 

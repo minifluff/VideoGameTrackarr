@@ -25,6 +25,23 @@ class GogLibraryEntry(TimestampMixin, Base):
     game: Mapped["Game | None"] = relationship()  # noqa: F821
 
 
+class GogWishlistEntry(TimestampMixin, Base):
+    """One row per GOG product id on the connected account's GOG wishlist. Same role
+    as SteamWishlistEntry. GOG's wishlist only gives product ids, so gog_name comes
+    from GOG's public product lookup during Import ("GOG product {id}" if that
+    fails). Ported from upstream 2.15.0 (commit 40210c6)."""
+
+    __tablename__ = "gog_wishlist_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    gog_product_id: Mapped[int] = mapped_column(Integer, unique=True, nullable=False, index=True)
+    gog_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    game_id: Mapped[int | None] = mapped_column(ForeignKey("games.id"), index=True)
+    dismissed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+
+    game: Mapped["Game | None"] = relationship()  # noqa: F821
+
+
 class GogDownloadStatus:
     QUEUED = "queued"
     DOWNLOADING = "downloading"

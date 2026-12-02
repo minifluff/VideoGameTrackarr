@@ -225,6 +225,19 @@ export interface GogStatus {
   authorizeUrl: string;
 }
 
+export type GogWishlistEntryStatus = "no_match" | "new" | "already_wishlisted" | "ignored";
+
+export interface GogWishlistEntry {
+  gogProductId: number;
+  gogName: string;
+  status: GogWishlistEntryStatus;
+  gameId: number | null;
+  gameName: string | null;
+  gameSlug: string | null;
+  gameCoverUrl: string | null;
+  parentGameId: number | null;
+}
+
 export interface GogSyncResult {
   synced: number;
   failed: number;
@@ -342,6 +355,57 @@ export async function relinkGogEntry(gogProductId: number, gameId: number): Prom
 
 export async function unlinkGogEntry(gogProductId: number): Promise<GogEntry> {
   const response = await apiClient.post<GogEntry>(`/api/integrations/gog/${gogProductId}/unlink`);
+  return response.data;
+}
+
+export async function getGogWishlistEntries(): Promise<GogWishlistEntry[]> {
+  const response = await apiClient.get<GogWishlistEntry[]>("/api/integrations/gog/wishlist/entries");
+  return response.data;
+}
+
+export async function syncGogWishlistEntries(gogProductIds: number[]): Promise<GogSyncResult> {
+  const response = await apiClient.post<GogSyncResult>("/api/integrations/gog/wishlist/sync", {
+    gogProductIds,
+  });
+  return response.data;
+}
+
+export async function ignoreGogWishlistEntries(gogProductIds: number[]): Promise<GogIgnoreResult> {
+  const response = await apiClient.post<GogIgnoreResult>("/api/integrations/gog/wishlist/ignore", {
+    gogProductIds,
+  });
+  return response.data;
+}
+
+export async function ignoreGogWishlistEntry(gogProductId: number): Promise<GogWishlistEntry> {
+  const response = await apiClient.post<GogWishlistEntry>(
+    `/api/integrations/gog/wishlist/${gogProductId}/ignore`
+  );
+  return response.data;
+}
+
+export async function unignoreGogWishlistEntry(gogProductId: number): Promise<GogWishlistEntry> {
+  const response = await apiClient.post<GogWishlistEntry>(
+    `/api/integrations/gog/wishlist/${gogProductId}/unignore`
+  );
+  return response.data;
+}
+
+export async function relinkGogWishlistEntry(
+  gogProductId: number,
+  gameId: number
+): Promise<GogWishlistEntry> {
+  const response = await apiClient.post<GogWishlistEntry>(
+    `/api/integrations/gog/wishlist/${gogProductId}/relink`,
+    { gameId }
+  );
+  return response.data;
+}
+
+export async function unlinkGogWishlistEntry(gogProductId: number): Promise<GogWishlistEntry> {
+  const response = await apiClient.post<GogWishlistEntry>(
+    `/api/integrations/gog/wishlist/${gogProductId}/unlink`
+  );
   return response.data;
 }
 

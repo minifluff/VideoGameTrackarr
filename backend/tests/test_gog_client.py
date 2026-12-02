@@ -241,3 +241,83 @@ async def test_resolve_downlink_returns_the_cdn_url():
     )
 
     assert url == "https://cdn.gog.com/setup_witcher3.exe"
+
+
+@respx.mock
+async def test_get_wishlist_ids_parses_the_object_shape():
+    respx.get(f"{GOG_AUTH_BASE}/token").mock(return_value=httpx.Response(200, json=TOKEN_PAYLOAD))
+    respx.get(f"{GOG_EMBED_BASE}/user/wishlist.json").mock(
+        return_value=httpx.Response(200, json={"wishlist": {"1207658695": True, "1207658885": True}})
+    )
+
+    ids = await make_client().get_wishlist_ids()
+
+    assert ids == [1207658695, 1207658885]
+
+
+@respx.mock
+async def test_get_wishlist_ids_parses_the_list_shape():
+    respx.get(f"{GOG_AUTH_BASE}/token").mock(return_value=httpx.Response(200, json=TOKEN_PAYLOAD))
+    respx.get(f"{GOG_EMBED_BASE}/user/wishlist.json").mock(
+        return_value=httpx.Response(200, json={"wishlist": [1207658695, 1207658885]})
+    )
+
+    ids = await make_client().get_wishlist_ids()
+
+    assert ids == [1207658695, 1207658885]
+
+
+@respx.mock
+async def test_get_wishlist_ids_parses_objects_with_an_id_field():
+    respx.get(f"{GOG_AUTH_BASE}/token").mock(return_value=httpx.Response(200, json=TOKEN_PAYLOAD))
+    respx.get(f"{GOG_EMBED_BASE}/user/wishlist.json").mock(
+        return_value=httpx.Response(
+            200, json={"wishlist": [{"id": 1207658695}, {"id": 1207658885}]}
+        )
+    )
+
+    ids = await make_client().get_wishlist_ids()
+
+    assert ids == [1207658695, 1207658885]
+
+
+@respx.mock
+async def test_get_wishlist_ids_is_empty_for_an_empty_wishlist():
+    respx.get(f"{GOG_AUTH_BASE}/token").mock(return_value=httpx.Response(200, json=TOKEN_PAYLOAD))
+    respx.get(f"{GOG_EMBED_BASE}/user/wishlist.json").mock(
+        return_value=httpx.Response(200, json={"wishlist": {}})
+    )
+
+    ids = await make_client().get_wishlist_ids()
+
+    assert ids == []
+
+
+@respx.mock
+async def test_get_product_titles_returns_names_by_product_id():
+    respx.get(f"{GOG_AUTH_BASE}/token").mock(return_value=httpx.Response(200, json=TOKEN_PAYLOAD))
+    titles_route = respx.get(
+        url=f"{GOG_API_BASE}/products",
+        params={"ids": "1207658695,1207658885", "locale": "en-US"},
+    ).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "products": [
+                    {"id": 1207658695, "title": "The Witcher 3"},
+                    {"id": 1207658885, "title": "Cyberpunk 2077"},
+                ]
+            },
+        )
+    )
+
+    titles = await make_client().get_product_titles([1207658695, 1207658885])
+
+    assert titles_route.call_count == 1
+    assert titles == {1207658695: "The Witcher 3", 1207658885: "Cyberpunk 2077"}
+
+
+async def test_get_product_titles_skips_the_request_for_no_ids():
+    titles = await make_client().get_product_titles([])
+
+    assert titles == {}

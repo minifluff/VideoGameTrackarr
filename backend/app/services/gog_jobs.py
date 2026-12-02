@@ -1,6 +1,7 @@
 import asyncio
 import time
 from collections.abc import Callable
+from types import ModuleType
 from typing import Any
 
 import httpx
@@ -12,7 +13,7 @@ from app.core.security import decrypt_smb_password
 from app.models.catalog import Game
 from app.models.gog import GogDownload, GogDownloadStatus
 from app.models.system import User
-from app.repositories import game_repository, gog_repository
+from app.repositories import game_repository, gog_repository, gog_wishlist_repository
 from app.services import game_service, gog_download_service, gog_service, job_registry
 from app.services.exceptions import ConflictError, NotFoundError
 from app.services.gog_client import GogNotConfiguredError
@@ -107,13 +108,14 @@ async def _match_to_igdb(db: Session, igdb_client: IGDBClient, igdb_id: int) -> 
 async def _import(
     db: Session, session_factory: Callable[[], Session], report_progress: Callable[[int, int], None]
 ) -> dict[str, Any]:
-    """Fetches + caches + IGDB-matches the user's owned GOG library — nothing more.
-    Every run is a full check: phase 1 re-fetches the whole library from GOG, and phase 2
-    re-checks every non-dismissed entry against IGDB, matched or not — so a mapping that
-    appeared (or changed) since the last import is picked up on the next press of Run Import.
-    This job never writes to LibraryItem/GameProgress; applying GOG's data to VGT is always
-    a separate, explicit, user-confirmed action (see gog_service.sync_entries), triggered
-    from the Settings → GOG Sync page."""
+    """Fetches + caches + IGDB-matches the user's owned GOG library and wishlist —
+    nothing more. Every run is a full check: phase 1 re-fetches the whole library
+    from GOG, and phase 2 re-checks every non-dismissed entry against IGDB, matched
+    or not — so a mapping that appeared (or changed) since the last import is picked
+    up on the next press of Run Import. This job never writes to
+    LibraryItem/GameProgress; applying GOG's data to VGT is always a separate,
+    explicit, user-confirmed action (see gog_service.sync_entries and
+    gog_wishlist_service.sync_entries), triggered from the Settings → GOG Sync page."""
     user = db.scalars(select(User)).first()
     refresh_token = decrypt_smb_password(user.gog_refresh_token) if user else None
     if not refresh_token:
@@ -137,6 +139,7 @@ async def _import(
 
         succeeded = 0
         failures: list[dict[str, Any]] = []
+        owned_product_ids: set[int] = set()
         # Phase 1: fast local upserts of every GOG entry (no IGDB calls yet, so no
         # pacing). Cached entries absent from this response are left alone, not pruned:
         # GOG's library endpoint can omit games on a transient failure, so pruning on
@@ -148,6 +151,7 @@ async def _import(
         for index, gog_game in enumerate(owned_games):
             try:
                 entry = gog_repository.upsert_entry(db, gog_game.product_id, gog_game.name)
+                owned_product_ids.add(gog_game.product_id)
                 if not entry.dismissed:
                     candidates.append((gog_game.product_id, gog_game.name, entry.game_id))
                 succeeded += 1
@@ -157,109 +161,30 @@ async def _import(
             report_progress(index + 1, len(owned_games))
         db.commit()
 
-        # Phase 2: full IGDB re-check of every candidate concurrently. Lookups are
-        # batched first (one query per 50 ids instead of one per game); only the
-        # imports run concurrently, capped by _IGDB_MATCH_CONCURRENCY with IGDBClient's
-        # own rate limiting keeping request starts at the free tier's 4/second.
-        # Progress is reported per checked game.
+        # Phase 2: full IGDB re-check of every candidate concurrently (see
+        # _match_candidates, shared with the wishlist phase below).
         if candidates:
-            name_by_product_id = {product_id: name for product_id, name, _ in candidates}
-            current_game_by_product_id = {product_id: game_id for product_id, _, game_id in candidates}
-            resolved, lookup_failed = await _resolve_igdb_ids(
-                igdb_client, [product_id for product_id, _, _ in candidates]
+            succeeded, phase2_failures = await _match_candidates(
+                db, session_factory, igdb_client, candidates, gog_repository, succeeded, report_progress
             )
-            # A lookup failure for an already-linked game is best-effort only: the
-            # existing link and the fresh cache stay valid, so it neither fails the
-            # import nor appears in failures. Only unmatched games lose anything.
-            for product_id, error in lookup_failed.items():
-                if current_game_by_product_id[product_id] is None:
-                    succeeded -= 1
-                    failures.append(
-                        {"gameId": product_id, "gameName": name_by_product_id[product_id], "error": error}
-                    )
-            # Current IGDB id of each already-linked game, in one query — the re-link
-            # decision below compares against it.
-            linked_game_ids = {game_id for game_id in current_game_by_product_id.values() if game_id is not None}
-            igdb_by_game_id: dict[int, int | None] = {}
-            if linked_game_ids:
-                rows = db.execute(select(Game.id, Game.igdb_id).where(Game.id.in_(linked_game_ids))).all()
-                igdb_by_game_id = dict(rows)
-            # Game ids already linked by some GOG entry — the name fallback must never
-            # point a second entry at one of them (see sync_manual_match).
-            gog_linked_game_ids = {
-                entry.game_id for entry in gog_repository.list_all_entries(db) if entry.game_id is not None
-            }
-            semaphore = asyncio.Semaphore(_IGDB_MATCH_CONCURRENCY)
-            matched = 0
+            failures.extend(phase2_failures)
 
-            async def _match_one(product_id: int, game_name: str, current_game_id: int | None) -> None:
-                nonlocal succeeded, matched
-                async with semaphore:
-                    # One session per match: the run's session is not safe for
-                    # concurrent use, so one task's rollback() used to be able to
-                    # wipe another task's in-flight import (and a commit could land
-                    # another task's half-finished upsert). HTTP stays concurrent —
-                    # only each task's DB work moves onto its own session.
-                    task_db = session_factory()
-                    try:
-                        igdb_id = resolved.get(product_id)
-                        if current_game_id is None:
-                            if igdb_id is not None:
-                                game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
-                            elif product_id in lookup_failed:
-                                # The IGDB lookup itself errored (already recorded as a
-                                # failure above) — the name fallback only runs when IGDB
-                                # definitively has no match, not on a lookup error.
-                                return
-                            else:
-                                # No IGDB match: fall back to a lone hand-added game
-                                # with the same (normalized) name, if there is one.
-                                manual = find_unique_manual_game(
-                                    task_db, game_name, exclude_game_ids=gog_linked_game_ids
-                                )
-                                if manual is None:
-                                    return  # no IGDB match — the entry stays cached, unmatched
-                                # A concurrent match in this same run may have claimed
-                                # the game since the exclusion set was built — never
-                                # link one game to two GOG entries.
-                                if gog_repository.get_entry_by_game_id(task_db, manual.id) is not None:
-                                    return
-                                game_id = manual.id
-                        else:
-                            current_igdb_id = igdb_by_game_id.get(current_game_id)
-                            # Only IGDB-sourced links are revisited. A link to a custom
-                            # game (no igdb_id) is the user's explicit choice and is
-                            # never overwritten, and a mapping that vanished never
-                            # unmatches a good link.
-                            if current_igdb_id is None or igdb_id is None or igdb_id == current_igdb_id:
-                                return
-                            game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
-                        entry = gog_repository.get_entry(task_db, product_id)
-                        if entry is not None:
-                            gog_repository.set_game_id(task_db, entry, game_id)
-                            task_db.commit()
-                    except Exception as exc:  # noqa: BLE001 - one bad match must not abort the batch
-                        task_db.rollback()
-                        if current_game_id is None:
-                            # Phase 1 already counted this game as succeeded — a Phase 2
-                            # IGDB failure means the import actually failed for it.
-                            succeeded -= 1
-                            failures.append({"gameId": product_id, "gameName": game_name, "error": str(exc)})
-                        # For an already-linked game the old link survives a failed
-                        # re-link, so it is not an import failure — just a re-check
-                        # that didn't land this run.
-                    finally:
-                        # A factory that hands back the caller's own session (the
-                        # tests' `lambda: db_session`) must not be closed out from
-                        # under the run — only close a session this task owns.
-                        if task_db is not db:
-                            task_db.close()
-                        matched += 1
-                        report_progress(matched, len(candidates))
+        result: dict[str, Any] = {
+            "total": len(owned_games),
+            "succeeded": succeeded,
+            "failed": len(failures),
+            "failures": failures,
+        }
 
-            await asyncio.gather(
-                *(_match_one(product_id, name, game_id) for product_id, name, game_id in candidates)
+        # A separate try/except around the whole phase — a wishlist-side problem (e.g. a
+        # transient network error) must never roll back or hide the owned-games results
+        # already committed above.
+        try:
+            result["wishlist"] = await _import_wishlist(
+                db, session_factory, igdb_client, report_progress, owned_product_ids
             )
+        except Exception as exc:  # noqa: BLE001 - see comment above
+            result["wishlist"] = {"total": 0, "succeeded": 0, "failed": 0, "failures": [], "error": str(exc)}
 
         # Second save, in case the token rotated again during the run (the
         # first save — on locked_client's exit above — already covers the refresh
@@ -270,14 +195,233 @@ async def _import(
         # cached token attributes, no I/O.
         gog_service.persist_refresh_token(db, user, gog_client)
 
-        return {
-            "total": len(owned_games),
-            "succeeded": succeeded,
-            "failed": len(failures),
-            "failures": failures,
-        }
+        return result
     finally:
         await igdb_client.aclose()
+
+
+async def _match_candidates(
+    db: Session,
+    session_factory: Callable[[], Session],
+    igdb_client: IGDBClient,
+    candidates: list[tuple[int, str, int | None]],
+    repository: ModuleType,
+    succeeded: int,
+    report_progress: Callable[[int, int], None],
+) -> tuple[int, list[dict[str, Any]]]:
+    """Full IGDB re-check of every candidate concurrently, shared by the owned and
+    wishlist phases — both tables expose the same repository functions
+    (get_entry, get_entry_by_game_id, set_game_id, list_all_entries). Lookups are
+    batched first (one query per 50 ids instead of one per game); only the imports
+    run concurrently, capped by _IGDB_MATCH_CONCURRENCY with IGDBClient's own rate
+    limiting keeping request starts at the free tier's 4/second. Progress is reported
+    per checked game. Returns the updated succeeded count and the failures list."""
+    failures: list[dict[str, Any]] = []
+    name_by_product_id = {product_id: name for product_id, name, _ in candidates}
+    current_game_by_product_id = {product_id: game_id for product_id, _, game_id in candidates}
+    resolved, lookup_failed = await _resolve_igdb_ids(
+        igdb_client, [product_id for product_id, _, _ in candidates]
+    )
+    # A lookup failure for an already-linked game is best-effort only: the existing
+    # link and the fresh cache stay valid, so it neither fails the import nor appears
+    # in failures. Only unmatched games lose anything.
+    for product_id, error in lookup_failed.items():
+        if current_game_by_product_id[product_id] is None:
+            succeeded -= 1
+            failures.append({"gameId": product_id, "gameName": name_by_product_id[product_id], "error": error})
+    # Current IGDB id of each already-linked game, in one query — the re-link decision
+    # below compares against it.
+    linked_game_ids = {game_id for game_id in current_game_by_product_id.values() if game_id is not None}
+    igdb_by_game_id: dict[int, int | None] = {}
+    if linked_game_ids:
+        rows = db.execute(select(Game.id, Game.igdb_id).where(Game.id.in_(linked_game_ids))).all()
+        igdb_by_game_id = dict(rows)
+    # Game ids already linked by some entry in this table — the name fallback must never
+    # point a second entry at one of them (see sync_manual_match).
+    table_linked_game_ids = {
+        entry.game_id for entry in repository.list_all_entries(db) if entry.game_id is not None
+    }
+    semaphore = asyncio.Semaphore(_IGDB_MATCH_CONCURRENCY)
+    matched = 0
+
+    async def _match_one(product_id: int, game_name: str, current_game_id: int | None) -> None:
+        nonlocal succeeded, matched
+        async with semaphore:
+            # One session per match: the run's session is not safe for concurrent use,
+            # so one task's rollback() used to be able to wipe another task's in-flight
+            # import (and a commit could land another task's half-finished upsert).
+            # HTTP stays concurrent — only each task's DB work moves onto its own session.
+            task_db = session_factory()
+            try:
+                igdb_id = resolved.get(product_id)
+                if current_game_id is None:
+                    if igdb_id is not None:
+                        game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
+                    elif product_id in lookup_failed:
+                        # The IGDB lookup itself errored (already recorded as a failure
+                        # above) — the name fallback only runs when IGDB definitively
+                        # has no match, not on a lookup error.
+                        return
+                    else:
+                        # No IGDB match: fall back to a lone hand-added game with the
+                        # same (normalized) name, if there is one.
+                        manual = find_unique_manual_game(
+                            task_db, game_name, exclude_game_ids=table_linked_game_ids
+                        )
+                        if manual is None:
+                            return  # no IGDB match — the entry stays cached, unmatched
+                        # A concurrent match in this same run may have claimed the game
+                        # since the exclusion set was built — never link one game to
+                        # two entries in this table.
+                        if repository.get_entry_by_game_id(task_db, manual.id) is not None:
+                            return
+                        game_id = manual.id
+                else:
+                    current_igdb_id = igdb_by_game_id.get(current_game_id)
+                    # Only IGDB-sourced links are revisited. A link to a custom game
+                    # (no igdb_id) is the user's explicit choice and is never
+                    # overwritten, and a mapping that vanished never unmatches a good link.
+                    if current_igdb_id is None or igdb_id is None or igdb_id == current_igdb_id:
+                        return
+                    game_id = await _match_to_igdb(task_db, igdb_client, igdb_id)
+                entry = repository.get_entry(task_db, product_id)
+                if entry is not None:
+                    repository.set_game_id(task_db, entry, game_id)
+                    task_db.commit()
+            except Exception as exc:  # noqa: BLE001 - one bad match must not abort the batch
+                task_db.rollback()
+                if current_game_id is None:
+                    # Phase 1 already counted this game as succeeded — a Phase 2 IGDB
+                    # failure means the import actually failed for it.
+                    succeeded -= 1
+                    failures.append({"gameId": product_id, "gameName": game_name, "error": str(exc)})
+                # For an already-linked game the old link survives a failed re-link,
+                # so it is not an import failure — just a re-check that didn't land
+                # this run.
+            finally:
+                # A factory that hands back the caller's own session (the tests'
+                # `lambda: db_session`) must not be closed out from under the run —
+                # only close a session this task owns.
+                if task_db is not db:
+                    task_db.close()
+                matched += 1
+                report_progress(matched, len(candidates))
+
+    await asyncio.gather(*(_match_one(product_id, name, game_id) for product_id, name, game_id in candidates))
+    return succeeded, failures
+
+
+async def _import_wishlist(
+    db: Session,
+    session_factory: Callable[[], Session],
+    igdb_client: IGDBClient,
+    report_progress: Callable[[int, int], None],
+    owned_product_ids: set[int],
+) -> dict[str, Any]:
+    """Fetches + caches + IGDB-matches the user's GOG wishlist — same two phases as
+    the owned import, through the shared _match_candidates. GOG's wishlist has ids
+    only; names come from the public products endpoint, only for entries that don't
+    have a real one yet. A game bought since the last import disappears from GOG's
+    wishlist but stays in ours — its wishlist row is pruned so the GOG Sync table
+    doesn't show a stale wishlist row alongside the new owned row."""
+    user = db.scalars(select(User)).first()
+    if user is None:
+        raise GogNotConfiguredError("GOG isn't connected yet — connect it in Settings → Integrations.")
+
+    # The wishlist fetch holds the GOG refresh lock, like the owned library fetch:
+    # the drainer or an interactive call presenting the same stored token at the
+    # same moment would otherwise spend it twice. Titles come from the public
+    # products endpoint (no sign-in), resolved in the same block for simplicity —
+    # one batched call per 50 ids, no refresh involved.
+    async with gog_service.locked_client(db, user) as gog_client:
+        product_ids = await gog_client.get_wishlist_ids()
+        needs_name = [
+            product_id
+            for product_id in product_ids
+            if (entry := gog_wishlist_repository.get_entry(db, product_id)) is None
+            or entry.gog_name == _placeholder_name(product_id)
+        ]
+        titles: dict[int, str] = {}
+        for start in range(0, len(needs_name), _IGDB_LOOKUP_BATCH_SIZE):
+            try:
+                titles.update(
+                    await gog_client.get_product_titles(needs_name[start : start + _IGDB_LOOKUP_BATCH_SIZE])
+                )
+            except Exception:  # noqa: BLE001 - names are cosmetic; matching goes by id
+                continue
+
+    stale_entries = [
+        entry
+        for entry in gog_wishlist_repository.list_all_entries(db)
+        if entry.gog_product_id in owned_product_ids
+    ]
+    for stale in stale_entries:
+        db.delete(stale)
+    if stale_entries:
+        db.commit()
+
+    # A game removed from the GOG wishlist itself should disappear from ours too.
+    # Safety: only runs when we actually got wishlist data back — an empty response
+    # is skipped rather than risking wiping the table on a flaky fetch.
+    if product_ids:
+        fresh_ids = set(product_ids)
+        removed_entries = [
+            entry
+            for entry in gog_wishlist_repository.list_all_entries(db)
+            if entry.gog_product_id not in fresh_ids
+        ]
+        for removed in removed_entries:
+            db.delete(removed)
+        if removed_entries:
+            db.commit()
+
+    succeeded = 0
+    failures: list[dict[str, Any]] = []
+    # Phase 1: fast local upserts (no API calls, so no pacing — same as owned above).
+    # Full check, same as owned: every non-dismissed entry is a phase-2 candidate,
+    # matched or not, so a mapping that appeared or changed is picked up on re-import.
+    candidates: list[tuple[int, str, int | None]] = []
+    for index, product_id in enumerate(product_ids):
+        if product_id in owned_product_ids:
+            # Owned wins over wishlisted: the stale row was pruned above, and
+            # re-upserting it here would put the game back in both lists even
+            # when GOG still lists a bought game as wishlisted.
+            report_progress(index + 1, len(product_ids))
+            continue
+        # Prefer the fresh title; keep a real stored name over the placeholder when
+        # the lookup missed (a failed lookup must not clobber a good name).
+        name = titles.get(product_id) or _placeholder_name(product_id)
+        try:
+            existing = gog_wishlist_repository.get_entry(db, product_id)
+            if existing is not None and existing.gog_name != _placeholder_name(product_id):
+                name = titles.get(product_id) or existing.gog_name
+            entry = gog_wishlist_repository.upsert_entry(db, product_id, name)
+            if not entry.dismissed:
+                candidates.append((product_id, name, entry.game_id))
+            succeeded += 1
+        except Exception as exc:  # noqa: BLE001 - one bad upsert must not abort the batch
+            db.rollback()
+            failures.append({"gameId": product_id, "gameName": name, "error": str(exc)})
+        report_progress(index + 1, len(product_ids))
+    db.commit()
+
+    # Phase 2: full IGDB re-check (batched lookups + progress, same rules as owned).
+    if candidates:
+        succeeded, phase2_failures = await _match_candidates(
+            db, session_factory, igdb_client, candidates, gog_wishlist_repository, succeeded, report_progress
+        )
+        failures.extend(phase2_failures)
+
+    return {
+        "total": len(product_ids),
+        "succeeded": succeeded,
+        "failed": len(failures),
+        "failures": failures,
+    }
+
+
+def _placeholder_name(product_id: int) -> str:
+    return f"GOG product {product_id}"
 
 
 DEFINITION_GOG_IMPORT = JobDefinition(id=JOB_GOG_IMPORT, run=run, listed=False)

@@ -13,18 +13,20 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
-import type { GogEntry } from "../api/integrations";
+import type { GogEntry, GogWishlistEntry } from "../api/integrations";
 import type { GameDetail } from "../api/types";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useGames } from "../hooks/useGames";
-import { useRelinkGogEntry } from "../hooks/useIntegrations";
+import { useRelinkGogEntry, useRelinkGogWishlistEntry } from "../hooks/useIntegrations";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import GameCard from "./GameCard";
 import ManualGameForm from "./ManualGameForm";
 
 const MIN_SEARCH_LENGTH = 2;
 
-export type RelinkGogTarget = { entry: GogEntry };
+export type RelinkGogTarget =
+  | { source: "owned"; entry: GogEntry }
+  | { source: "wishlist"; entry: GogWishlistEntry };
 
 interface RelinkGogEntryDialogProps {
   target: RelinkGogTarget | null;
@@ -39,7 +41,8 @@ const RelinkGogEntryDialog = ({ target, onClose }: RelinkGogEntryDialogProps) =>
   const [query, setQuery] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const relinkEntry = useRelinkGogEntry();
-  const isPending = relinkEntry.isPending;
+  const relinkWishlistEntry = useRelinkGogWishlistEntry();
+  const isPending = relinkEntry.isPending || relinkWishlistEntry.isPending;
 
   useEffect(() => {
     if (target) {
@@ -62,7 +65,11 @@ const RelinkGogEntryDialog = ({ target, onClose }: RelinkGogEntryDialogProps) =>
   const relinkToGame = async (gameId: number) => {
     if (!target) return;
     try {
-      await relinkEntry.mutateAsync({ gogProductId: target.entry.gogProductId, gameId });
+      if (target.source === "owned") {
+        await relinkEntry.mutateAsync({ gogProductId: target.entry.gogProductId, gameId });
+      } else {
+        await relinkWishlistEntry.mutateAsync({ gogProductId: target.entry.gogProductId, gameId });
+      }
       toast.success(t("insights.gogSync.relinkSuccessToast"), TOAST_OPTIONS);
       onClose();
     } catch (error) {

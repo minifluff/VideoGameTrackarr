@@ -37,14 +37,22 @@ import {
   type GogEntryStatus,
   type GogIgnoreResult,
   type GogSyncResult,
+  type GogWishlistEntry,
+  type GogWishlistEntryStatus,
 } from "../api/integrations";
 import {
   useGogEntries,
+  useGogWishlistEntries,
   useIgnoreGogEntries,
   useIgnoreGogEntry,
+  useIgnoreGogWishlistEntries,
+  useIgnoreGogWishlistEntry,
   useSyncGogEntries,
+  useSyncGogWishlistEntries,
   useUnignoreGogEntry,
+  useUnignoreGogWishlistEntry,
   useUnlinkGogEntry,
+  useUnlinkGogWishlistEntry,
 } from "../hooks/useIntegrations";
 import { useInvalidateOnJobFinish, useJobStatus, useRunJob } from "../hooks/useJobs";
 import { useSessionState } from "../hooks/useSessionState";
@@ -54,10 +62,12 @@ import RelinkGogEntryDialog, { type RelinkGogTarget } from "./RelinkGogEntryDial
 
 const GOG_IMPORT_JOB_ID = "gog_import";
 
-// GOG has no wishlist sync and no playtime, so the page is the owned-only half of the
-// Steam Sync page: same review-then-apply shape (import job caches + IGDB-matches,
-// the user applies explicitly), same DLC nesting via parentGameId, no playtime columns.
-type SyncRow = { entry: GogEntry };
+// Owned and wishlist rows share one table, like Steam Sync: same review-then-apply
+// shape (import job caches + IGDB-matches, the user applies explicitly), same DLC
+// nesting via parentGameId across both sources, no playtime columns.
+type SyncRow =
+  | { source: "owned"; entry: GogEntry }
+  | { source: "wishlist"; entry: GogWishlistEntry };
 
 interface TreeRow {
   row: SyncRow;
@@ -65,33 +75,50 @@ interface TreeRow {
 }
 
 interface SyncTarget {
-  entry: GogEntry;
+  source: "owned" | "wishlist";
+  entry: GogEntry | GogWishlistEntry;
   childCount: number;
 }
 
-const rowKey = (row: SyncRow) => `gog:${row.entry.gogProductId}`;
+const rowKey = (row: SyncRow) => `${row.source}:${row.entry.gogProductId}`;
 const rowName = (row: SyncRow) => row.entry.gameName ?? row.entry.gogName;
 
 const isRowActionable = (row: SyncRow) => row.entry.status === "new";
 
+// Rows with nothing left to do — what "Hide synced" hides. No catalog match stays visible:
+// those may still need "Add as custom game".
 const isRowDone = (row: SyncRow) =>
-  row.entry.status === "up_to_date" || row.entry.status === "ignored";
+  row.entry.status === "up_to_date" ||
+  row.entry.status === "already_wishlisted" ||
+  row.entry.status === "ignored";
 
 const STATUS_CHIP: Record<
-  GogEntryStatus,
+  GogEntryStatus | GogWishlistEntryStatus,
   { color: "default" | "info" | "success"; labelKey: string }
 > = {
   no_match: { color: "default", labelKey: "insights.gogSync.status.noMatch" },
   new: { color: "info", labelKey: "insights.gogSync.status.new" },
   up_to_date: { color: "success", labelKey: "insights.gogSync.status.upToDate" },
+  already_wishlisted: { color: "success", labelKey: "insights.gogSync.status.alreadyWishlisted" },
   ignored: { color: "default", labelKey: "insights.gogSync.status.ignored" },
 };
 
-// Groups the entry list into top-level rows + their DLC/expansion/pack children (matched
-// via each entry's parentGameId). An entry whose parent isn't present at all (or has no
-// parent) is its own top-level row.
-function buildTrees(entries: GogEntry[]): TreeRow[] {
-  const allRows: SyncRow[] = entries.map((entry) => ({ entry }));
+const sourceLabelKey = (row: SyncRow) =>
+  row.source === "owned"
+    ? "insights.gogSync.gogStatusOwned"
+    : "insights.gogSync.gogStatusWishlisted";
+
+// Groups the combined owned+wishlist entry list into top-level rows + their DLC/expansion/
+// pack children (matched via each entry's parentGameId). Nesting deliberately spans *both*
+// sources — you commonly own a base game while a specific DLC pack for it only sits on your
+// wishlist (or vice versa), so an owned parent can have wishlisted children and a wishlisted
+// parent can have owned children. An entry whose parent isn't present in either list at all
+// (or has no parent) is treated as its own top-level row.
+function buildTrees(owned: GogEntry[], wishlist: GogWishlistEntry[]): TreeRow[] {
+  const allRows: SyncRow[] = [
+    ...owned.map((entry): SyncRow => ({ source: "owned", entry })),
+    ...wishlist.map((entry): SyncRow => ({ source: "wishlist", entry })),
+  ];
 
   const byGameId = new Map<number, SyncRow>();
   for (const row of allRows) {
@@ -120,12 +147,18 @@ function buildTrees(entries: GogEntry[]): TreeRow[] {
 const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const { t } = useTranslation();
   const theme = useTheme();
-  const { data: entries } = useGogEntries();
+  const { data: ownedEntries } = useGogEntries();
+  const { data: wishlistEntries } = useGogWishlistEntries();
   const syncEntries = useSyncGogEntries();
+  const syncWishlistEntries = useSyncGogWishlistEntries();
   const ignoreEntry = useIgnoreGogEntry();
+  const ignoreWishlistEntry = useIgnoreGogWishlistEntry();
   const ignoreEntries = useIgnoreGogEntries();
+  const ignoreWishlistEntries = useIgnoreGogWishlistEntries();
   const unignoreEntry = useUnignoreGogEntry();
+  const unignoreWishlistEntry = useUnignoreGogWishlistEntry();
   const unlinkEntry = useUnlinkGogEntry();
+  const unlinkWishlistEntry = useUnlinkGogWishlistEntry();
   const { data: importJob } = useJobStatus(GOG_IMPORT_JOB_ID);
   const runJob = useRunJob();
 
@@ -141,29 +174,31 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [hideSynced, setHideSynced] = useSessionState("gogSync.hideSynced", true);
   const [ignoredOnly, setIgnoredOnly] = useSessionState("gogSync.ignoredOnly", false);
-  const [sortBy, setSortBy] = useSessionState<"name" | "status">("gogSync.sortBy", "name");
+  const [sortBy, setSortBy] = useSessionState<"name" | "gogStatus" | "status">("gogSync.sortBy", "name");
   const [sortDirection, setSortDirection] = useSessionState<"asc" | "desc">("gogSync.sortDirection", "asc");
 
   const isImporting = importJob?.run.status === "running";
   // The import writes the review rows — refetch them when it finishes so the
   // new rows appear without a manual refresh (see useInvalidateOnJobFinish).
-  useInvalidateOnJobFinish(isImporting, [["gog-entries"]]);
+  useInvalidateOnJobFinish(isImporting, [["gog-entries"], ["gog-wishlist-entries"]]);
   // Same shape JobsSection shows for a running job; useJobStatus polls every 3s
   // while the import runs, so this bar moves without any extra polling here. Note the
-  // backend restarts the count at each import phase (owned upserts, then matching),
-  // so the bar can step back at a phase boundary.
+  // backend restarts the count at each import phase (owned upserts, then matching,
+  // then wishlist), so the bar can step back at a phase boundary.
   const importProgress = isImporting ? (importJob?.run.progress ?? null) : null;
 
-  const rowSortValue = (row: SyncRow, key: "name" | "status"): string | number => {
+  const rowSortValue = (row: SyncRow, key: "name" | "gogStatus" | "status"): string | number => {
     switch (key) {
       case "name":
         return rowName(row).toLowerCase();
+      case "gogStatus":
+        return row.source === "owned" ? 0 : 1;
       case "status":
         return row.entry.status;
     }
   };
 
-  const handleSort = (column: "name" | "status") => {
+  const handleSort = (column: "name" | "gogStatus" | "status") => {
     if (sortBy === column) {
       setSortDirection(sortDirection === "asc" ? "desc" : "asc");
     } else {
@@ -173,7 +208,7 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   };
 
   const trees = useMemo(() => {
-    const combined = buildTrees(entries ?? []);
+    const combined = buildTrees(ownedEntries ?? [], wishlistEntries ?? []);
     const dir = sortDirection === "asc" ? 1 : -1;
     const compare = (a: SyncRow, b: SyncRow) => {
       const va = rowSortValue(a, sortBy);
@@ -186,7 +221,7 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
       tree.children.sort(compare);
     }
     return combined;
-  }, [entries, sortBy, sortDirection]);
+  }, [ownedEntries, wishlistEntries, sortBy, sortDirection]);
 
   // What the table pages over. With "Hide synced" on, done rows drop out — except a done
   // parent whose DLC still has something to sync, which stays so those children are reachable.
@@ -321,13 +356,21 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const handleConfirmSync = async () => {
     if (!confirmTarget) return;
     try {
-      const result: GogSyncResult = await syncEntries.mutateAsync(
-        confirmTarget.map((target) => target.entry.gogProductId)
-      );
-      if (result.failed > 0) {
-        toast.error(t("insights.gogSync.syncPartialErrorToast", { failed: result.failed }), TOAST_OPTIONS);
+      const ownedIds = confirmTarget
+        .filter((target) => target.source === "owned")
+        .map((target) => target.entry.gogProductId);
+      const wishlistIds = confirmTarget
+        .filter((target) => target.source === "wishlist")
+        .map((target) => target.entry.gogProductId);
+      const results: GogSyncResult[] = [];
+      if (ownedIds.length > 0) results.push(await syncEntries.mutateAsync(ownedIds));
+      if (wishlistIds.length > 0) results.push(await syncWishlistEntries.mutateAsync(wishlistIds));
+      const synced = results.reduce((sum, result) => sum + result.synced, 0);
+      const failed = results.reduce((sum, result) => sum + result.failed, 0);
+      if (failed > 0) {
+        toast.error(t("insights.gogSync.syncPartialErrorToast", { failed }), TOAST_OPTIONS);
       } else {
-        toast.success(t("insights.gogSync.syncSuccessToast", { count: result.synced }), TOAST_OPTIONS);
+        toast.success(t("insights.gogSync.syncSuccessToast", { count: synced }), TOAST_OPTIONS);
       }
       setSelected([]);
     } catch (error) {
@@ -340,7 +383,11 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
 
   const handleIgnore = async (row: SyncRow) => {
     try {
-      await ignoreEntry.mutateAsync(row.entry.gogProductId);
+      if (row.source === "owned") {
+        await ignoreEntry.mutateAsync(row.entry.gogProductId);
+      } else {
+        await ignoreWishlistEntry.mutateAsync(row.entry.gogProductId);
+      }
     } catch (error) {
       console.error(`Error ignoring GOG product ${row.entry.gogProductId}:`, error);
       toast.error(t("insights.gogSync.ignoreErrorToast"), TOAST_OPTIONS);
@@ -351,7 +398,10 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   // skips matching ignored entries, so only the next Import can match it.
   const handleUnignore = async (row: SyncRow) => {
     try {
-      const updated = await unignoreEntry.mutateAsync(row.entry.gogProductId);
+      const updated =
+        row.source === "owned"
+          ? await unignoreEntry.mutateAsync(row.entry.gogProductId)
+          : await unignoreWishlistEntry.mutateAsync(row.entry.gogProductId);
       if (updated.status === "no_match") {
         toast.info(t("insights.gogSync.unignoreNoMatchToast"), TOAST_OPTIONS);
       }
@@ -364,13 +414,21 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const handleConfirmBulkIgnore = async () => {
     if (!ignoreTarget) return;
     try {
-      const result: GogIgnoreResult = await ignoreEntries.mutateAsync(
-        ignoreTarget.map((row) => row.entry.gogProductId)
-      );
-      if (result.failed > 0) {
-        toast.error(t("insights.gogSync.ignorePartialErrorToast", { failed: result.failed }), TOAST_OPTIONS);
+      const ownedIds = ignoreTarget
+        .filter((row) => row.source === "owned")
+        .map((row) => row.entry.gogProductId);
+      const wishlistIds = ignoreTarget
+        .filter((row) => row.source === "wishlist")
+        .map((row) => row.entry.gogProductId);
+      const results: GogIgnoreResult[] = [];
+      if (ownedIds.length > 0) results.push(await ignoreEntries.mutateAsync(ownedIds));
+      if (wishlistIds.length > 0) results.push(await ignoreWishlistEntries.mutateAsync(wishlistIds));
+      const ignored = results.reduce((sum, result) => sum + result.ignored, 0);
+      const failed = results.reduce((sum, result) => sum + result.failed, 0);
+      if (failed > 0) {
+        toast.error(t("insights.gogSync.ignorePartialErrorToast", { failed }), TOAST_OPTIONS);
       } else {
-        toast.success(t("insights.gogSync.ignoreSuccessToast", { count: result.ignored }), TOAST_OPTIONS);
+        toast.success(t("insights.gogSync.ignoreSuccessToast", { count: ignored }), TOAST_OPTIONS);
       }
       setSelected([]);
     } catch (error) {
@@ -384,7 +442,11 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   const handleConfirmUnlink = async () => {
     if (!unlinkTarget) return;
     try {
-      await unlinkEntry.mutateAsync(unlinkTarget.entry.gogProductId);
+      if (unlinkTarget.source === "owned") {
+        await unlinkEntry.mutateAsync(unlinkTarget.entry.gogProductId);
+      } else {
+        await unlinkWishlistEntry.mutateAsync(unlinkTarget.entry.gogProductId);
+      }
       toast.success(t("insights.gogSync.unlinkSuccessToast"), TOAST_OPTIONS);
     } catch (error) {
       console.error(`Error unlinking GOG product ${unlinkTarget.entry.gogProductId}:`, error);
@@ -401,11 +463,26 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
     const base = (() => {
       if (confirmTarget.length === 1) {
         const [target] = confirmTarget;
-        return t("insights.gogSync.confirmAddDescription", {
-          name: target.entry.gameName ?? target.entry.gogName,
-        });
+        return target.source === "owned"
+          ? t("insights.gogSync.confirmAddDescription", {
+              name: target.entry.gameName ?? target.entry.gogName,
+            })
+          : t("insights.gogSync.wishlist.confirmAddDescription", {
+              name: target.entry.gameName ?? target.entry.gogName,
+            });
       }
-      return t("insights.gogSync.confirmBulkIntro", { count: confirmTarget.length });
+      // Multi-line list form: a heading line, then one line per game, each line
+      // saying whether that game comes from the owned list or the wishlist — so a
+      // mixed bulk sync never reads like one list.
+      const lines = confirmTarget.map((target) => {
+        const name = target.entry.gameName ?? target.entry.gogName;
+        const partKey =
+          target.source === "owned"
+            ? "insights.gogSync.confirmBulkOwnedNewPart"
+            : "insights.gogSync.confirmBulkWishlistNewPart";
+        return t(partKey, { count: 1, name });
+      });
+      return t("insights.gogSync.confirmBulkIntro", { list: lines.join("\n") });
     })();
 
     const addonNote =
@@ -422,15 +499,16 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
   // via its store-details prefill, minus the prefill (GOG has no store-details
   // endpoint and no link-on-create parameter, so the relink mutation does it).
   const renderActions = (row: SyncRow, childCount = 0) => {
-    const ignoreMutation = ignoreEntry;
-    const unignoreMutation = unignoreEntry;
+    const isOwned = row.source === "owned";
+    const ignoreMutation = isOwned ? ignoreEntry : ignoreWishlistEntry;
+    const unignoreMutation = isOwned ? unignoreEntry : unignoreWishlistEntry;
     return (
       <Stack direction="row" spacing={0} sx={{ justifyContent: "flex-end" }}>
         {isRowActionable(row) && (
           <Tooltip title={t("insights.gogSync.syncButton")}>
             <IconButton
               size="small"
-              onClick={() => setConfirmTarget([{ entry: row.entry, childCount }])}
+              onClick={() => setConfirmTarget([{ source: row.source, entry: row.entry, childCount }])}
             >
               <SyncIcon fontSize="small" />
             </IconButton>
@@ -438,7 +516,7 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
         )}
         {row.entry.status === "no_match" && (
           <Tooltip title={t("insights.gogSync.addCustomButton")}>
-            <IconButton size="small" onClick={() => setRelinkTarget({ entry: row.entry })}>
+            <IconButton size="small" onClick={() => setRelinkTarget(row)}>
               <AddIcon fontSize="small" />
             </IconButton>
           </Tooltip>
@@ -446,7 +524,7 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
         {row.entry.gameId !== null && (
           <>
             <Tooltip title={t("insights.gogSync.relinkButton")}>
-              <IconButton size="small" onClick={() => setRelinkTarget({ entry: row.entry })}>
+              <IconButton size="small" onClick={() => setRelinkTarget(row)}>
                 <LinkIcon fontSize="small" />
               </IconButton>
             </Tooltip>
@@ -596,7 +674,9 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
               <Button
                 startIcon={<BlockIcon />}
                 onClick={() => setIgnoreTarget(selectedRows)}
-                disabled={selectedRows.length === 0 || ignoreEntries.isPending}
+                disabled={
+                  selectedRows.length === 0 || ignoreEntries.isPending || ignoreWishlistEntries.isPending
+                }
               >
                 {t("insights.gogSync.ignoreSelectedButton")}
               </Button>
@@ -604,10 +684,16 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
                 startIcon={<SyncIcon />}
                 onClick={() =>
                   setConfirmTarget(
-                    selectedRows.map((row) => ({ entry: row.entry, childCount: childCountFor(row) }))
+                    selectedRows.map((row) => ({
+                      source: row.source,
+                      entry: row.entry,
+                      childCount: childCountFor(row),
+                    }))
                   )
                 }
-                disabled={selectedRows.length === 0 || syncEntries.isPending}
+                disabled={
+                  selectedRows.length === 0 || syncEntries.isPending || syncWishlistEntries.isPending
+                }
               >
                 {t("insights.gogSync.syncSelectedButton")}
               </Button>
@@ -648,10 +734,16 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
             startIcon={<SyncIcon />}
             onClick={() =>
               setConfirmTarget(
-                actionableRows.map((row) => ({ entry: row.entry, childCount: childCountFor(row) }))
+                actionableRows.map((row) => ({
+                  source: row.source,
+                  entry: row.entry,
+                  childCount: childCountFor(row),
+                }))
               )
             }
-            disabled={actionableRows.length === 0 || syncEntries.isPending}
+            disabled={
+              actionableRows.length === 0 || syncEntries.isPending || syncWishlistEntries.isPending
+            }
             sx={{ flexShrink: 0 }}
           >
             {t("insights.gogSync.syncAllButton")}
@@ -697,6 +789,15 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
                       onClick={() => handleSort("name")}
                     >
                       {t("insights.gogSync.columnName")}
+                    </TableSortLabel>
+                  </TableCell>
+                  <TableCell sortDirection={sortBy === "gogStatus" ? sortDirection : false}>
+                    <TableSortLabel
+                      active={sortBy === "gogStatus"}
+                      direction={sortBy === "gogStatus" ? sortDirection : "asc"}
+                      onClick={() => handleSort("gogStatus")}
+                    >
+                      {t("insights.gogSync.columnGogStatus")}
                     </TableSortLabel>
                   </TableCell>
                   <TableCell sortDirection={sortBy === "status" ? sortDirection : false}>
@@ -760,6 +861,13 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
                             tree.row.entry.gogName
                           )}
                         </TableCell>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            label={t(sourceLabelKey(tree.row))}
+                          />
+                        </TableCell>
                         <TableCell>{renderStatusChip(tree.row)}</TableCell>
                         <TableCell align="right">
                           {renderActions(tree.row, tree.children.length)}
@@ -805,6 +913,13 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
                                   )}
                                 </Stack>
                               </TableCell>
+                              <TableCell>
+                                <Chip
+                                  size="small"
+                                  variant="outlined"
+                                  label={t(sourceLabelKey(child))}
+                                />
+                              </TableCell>
                               <TableCell>{renderStatusChip(child)}</TableCell>
                               <TableCell align="right">{renderActions(child)}</TableCell>
                             </TableRow>
@@ -840,7 +955,7 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
         }
         description={confirmDescription}
         confirmLabel={t("insights.gogSync.syncButton")}
-        busy={syncEntries.isPending}
+        busy={syncEntries.isPending || syncWishlistEntries.isPending}
         onClose={() => setConfirmTarget(null)}
         onConfirm={() => void handleConfirmSync()}
       />
@@ -852,7 +967,7 @@ const GogSyncPage = ({ hideHeading = false }: { hideHeading?: boolean }) => {
         title={t("insights.gogSync.ignoreConfirmTitle", { count: ignoreTarget?.length ?? 0 })}
         description={t("insights.gogSync.ignoreConfirmDescription")}
         confirmLabel={t("insights.gogSync.ignoreButton")}
-        busy={ignoreEntries.isPending}
+        busy={ignoreEntries.isPending || ignoreWishlistEntries.isPending}
         onClose={() => setIgnoreTarget(null)}
         onConfirm={() => void handleConfirmBulkIgnore()}
       />

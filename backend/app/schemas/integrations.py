@@ -128,6 +128,19 @@ class SyncGogEntriesRequest(CamelModel):
     gog_product_ids: list[int]
 
 
+class GogWishlistEntryResponse(CamelModel):
+    gog_product_id: int
+    gog_name: str
+    status: str
+    game_id: int | None
+    game_name: str | None
+    game_slug: str | None
+    game_cover_url: str | None
+    # The matched game's parent (if any) — lets the GOG Sync page nest a DLC/expansion/
+    # pack row under its parent's row instead of listing it flat.
+    parent_game_id: int | None
+
+
 class RelinkGogEntryRequest(CamelModel):
     game_id: int
 

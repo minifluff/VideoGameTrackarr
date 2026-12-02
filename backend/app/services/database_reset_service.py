@@ -20,7 +20,7 @@ from app.models.catalog import (
     Screenshot,
 )
 from app.models.epic import EpicLibraryEntry
-from app.models.gog import GogDownload, GogLibraryEntry
+from app.models.gog import GogDownload, GogLibraryEntry, GogWishlistEntry
 from app.models.itad import ItadPriceCache
 from app.models.library import (
     GameGuide,
@@ -101,6 +101,7 @@ def reset_database(db: Session) -> dict[str, int]:
     db.execute(delete(SteamWishlistEntry))
     db.execute(delete(EpicLibraryEntry))
     db.execute(delete(GogLibraryEntry))
+    db.execute(delete(GogWishlistEntry))
 
     db.commit()
     rom_service.delete_files(rom_filenames)

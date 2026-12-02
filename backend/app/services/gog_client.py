@@ -242,6 +242,36 @@ class GogClient:
             page += 1
         return games
 
+    async def get_wishlist_ids(self) -> list[int]:
+        """Product ids on the account's GOG wishlist, from embed.gog.com/user/wishlist.json.
+        The endpoint exists and needs a sign-in; its body is documented by community tools
+        as {"wishlist": {"<product id>": true, ...}} but hasn't been seen signed in yet,
+        so every plausible shape is read: a dict of id -> flag (false entries skipped),
+        a list of ids, or a list of objects with an "id". Ported from upstream 2.15.0
+        (commit 40210c6)."""
+        response = await self._request_authed("GET", f"{GOG_EMBED_BASE}/user/wishlist.json")
+        return _parse_wishlist_ids(response.json())
+
+    async def get_product_titles(self, product_ids: list[int]) -> dict[int, str]:
+        """Titles for many products in one call to GOG's public products endpoint (no
+        sign-in). Products GOG doesn't return are simply absent. Ported from upstream
+        2.15.0 (commit 40210c6)."""
+        if not product_ids:
+            return {}
+        response = await self._request(
+            "GET",
+            f"{GOG_API_BASE}/products",
+            params={"ids": ",".join(str(product_id) for product_id in product_ids), "locale": "en-US"},
+        )
+        payload = response.json()
+        if isinstance(payload, dict):
+            rows = payload.get("products", [])
+        elif isinstance(payload, list):
+            rows = payload
+        else:
+            rows = []
+        return {int(row["id"]): str(row["title"]) for row in rows if row.get("id") and row.get("title")}
+
     async def get_product_downloads(self, product_id: int) -> list[GogInstallerGroup]:
         """The base game plus each DLC's installers for one GOG product, from the
         products API with expand=downloads,expanded_dlcs (Minigalaxy's get_info).
@@ -263,6 +293,19 @@ class GogClient:
         get_real_download_link)."""
         response = await self._request_authed("GET", downlink_url)
         return str(response.json()["downlink"])
+
+
+def _parse_wishlist_ids(payload: object) -> list[int]:
+    items: object = payload.get("wishlist", payload) if isinstance(payload, dict) else payload
+    ids: list[int] = []
+    if isinstance(items, dict):
+        ids = [int(key) for key, flag in items.items() if flag and str(key).isdigit()]
+    elif isinstance(items, list):
+        for item in items:
+            raw = item.get("id") if isinstance(item, dict) else item
+            if str(raw).isdigit():
+                ids.append(int(raw))
+    return list(dict.fromkeys(ids))
 
 
 def _tokens_from_payload(payload: dict) -> GogTokens:

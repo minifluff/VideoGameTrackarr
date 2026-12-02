@@ -9,7 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.main import UploadsStaticFiles
 from app.models.catalog import Game, GameCategory, Platform
-from app.models.gog import GogDownload, GogLibraryEntry
+from app.models.gog import GogDownload, GogLibraryEntry, GogWishlistEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.services import gog_download_service
 from app.services.gog_client import GOG_API_BASE, GOG_AUTH_BASE, GOG_EMBED_BASE, GOG_USERS_BASE
@@ -79,6 +79,34 @@ def _seed_gog_library_item(db_session, game, platform):
             game_id=game.id,
             platform_id=platform.id,
             status=LibraryStatus.OWNED,
+            format=MediaFormat.DIGITAL,
+            digital_storefront="GOG",
+        )
+    )
+    db_session.commit()
+
+
+def _seed_matched_wishlist_entry(db_session, gog_product_id=PRODUCT_ID, dismissed=False):
+    game = Game(igdb_id=233, name="The Witcher 3", slug="the-witcher-3", category=GameCategory.MAIN_GAME)
+    db_session.add(game)
+    db_session.commit()
+    entry = GogWishlistEntry(
+        gog_product_id=gog_product_id,
+        gog_name="The Witcher 3",
+        game_id=game.id,
+        dismissed=dismissed,
+    )
+    db_session.add(entry)
+    db_session.commit()
+    return game
+
+
+def _seed_gog_wishlist_item(db_session, game, platform):
+    db_session.add(
+        LibraryItem(
+            game_id=game.id,
+            platform_id=platform.id,
+            status=LibraryStatus.WISHLIST,
             format=MediaFormat.DIGITAL,
             digital_storefront="GOG",
         )
@@ -518,3 +546,171 @@ def test_uploads_mount_blocks_gog_installers(tmp_path):
         static.get_path({"type": "http", "path": "/roms/game.nes"})
     assert static.get_path({"type": "http", "path": "/covers/game.jpg"}) == "covers/game.jpg"
 
+
+
+# --- GOG wishlist routes ---------------------------------------------------------------
+
+
+def test_get_gog_wishlist_entries_reports_new_for_a_matched_untracked_game(auth_client, db_session):
+    _seed_matched_wishlist_entry(db_session)
+
+    [entry] = auth_client.get("/api/integrations/gog/wishlist/entries").json()
+
+    assert entry["status"] == "new"
+    assert entry["gogProductId"] == PRODUCT_ID
+    assert entry["gameName"] == "The Witcher 3"
+
+
+def test_get_gog_wishlist_entries_reports_already_wishlisted_for_a_synced_game(auth_client, db_session):
+    game = _seed_matched_wishlist_entry(db_session)
+    platform = _seed_gog_platform(db_session)
+    _seed_gog_wishlist_item(db_session, game, platform)
+
+    [entry] = auth_client.get("/api/integrations/gog/wishlist/entries").json()
+
+    assert entry["status"] == "already_wishlisted"
+
+
+def test_get_gog_wishlist_entries_reports_no_match_for_an_unmatched_entry(auth_client, db_session):
+    game = Game(igdb_id=233, name="The Witcher 3", slug="the-witcher-3", category=GameCategory.MAIN_GAME)
+    db_session.add(game)
+    db_session.commit()
+    db_session.add(GogWishlistEntry(gog_product_id=PRODUCT_ID, gog_name="The Witcher 3", game_id=None))
+    db_session.commit()
+
+    [entry] = auth_client.get("/api/integrations/gog/wishlist/entries").json()
+
+    assert entry["status"] == "no_match"
+    assert entry["gameId"] is None
+
+
+def test_sync_gog_wishlist_entries_creates_a_wishlist_library_item(auth_client, db_session):
+    game = _seed_matched_wishlist_entry(db_session)
+
+    response = auth_client.post("/api/integrations/gog/wishlist/sync", json={"gogProductIds": [PRODUCT_ID]})
+
+    assert response.status_code == 200
+    assert response.json() == {"synced": 1, "failed": 0, "failures": []}
+    platforms = db_session.query(Platform).filter_by(slug="gog-galaxy").all()
+    assert len(platforms) == 1
+    item = (
+        db_session.query(LibraryItem)
+        .filter_by(game_id=game.id, platform_id=platforms[0].id)
+        .one()
+    )
+    assert item.status == LibraryStatus.WISHLIST
+    assert item.format == MediaFormat.DIGITAL
+    assert item.digital_storefront == "GOG"
+
+
+def test_sync_gog_wishlist_entry_also_syncs_its_dlc(auth_client, db_session):
+    parent = _seed_matched_wishlist_entry(db_session, gog_product_id=111)
+    dlc = Game(
+        igdb_id=234,
+        name="The Witcher 3: Hearts of Stone",
+        slug="the-witcher-3-hearts-of-stone",
+        category=GameCategory.DLC_ADDON,
+        parent_game_id=parent.id,
+    )
+    db_session.add(dlc)
+    db_session.commit()
+    db_session.add(GogWishlistEntry(gog_product_id=222, gog_name="Hearts of Stone", game_id=dlc.id))
+    db_session.commit()
+
+    response = auth_client.post("/api/integrations/gog/wishlist/sync", json={"gogProductIds": [111]})
+
+    assert response.status_code == 200
+    # synced counts requested ids, like Steam's wishlist sync — the DLC comes
+    # along inside the parent's sync but isn't counted separately.
+    assert response.json() == {"synced": 1, "failed": 0, "failures": []}
+    assert (
+        db_session.query(LibraryItem)
+        .filter_by(game_id=parent.id, status=LibraryStatus.WISHLIST)
+        .count()
+        == 1
+    )
+    assert (
+        db_session.query(LibraryItem)
+        .filter_by(game_id=dlc.id, status=LibraryStatus.WISHLIST)
+        .count()
+        == 1
+    )
+
+
+def test_syncing_an_owned_entry_removes_its_wishlist_copy(auth_client, db_session):
+    # Flip-to-owned: the game was wishlisted (and wishlist-synced), then bought.
+    # Syncing the owned entry deletes the wishlist library item and the stale
+    # wishlist entry, so the game doesn't live in both lists.
+    game = _seed_matched_entry(db_session)
+    platform = _seed_gog_platform(db_session)
+    _seed_gog_wishlist_item(db_session, game, platform)
+    db_session.add(GogWishlistEntry(gog_product_id=PRODUCT_ID, gog_name="The Witcher 3", game_id=game.id))
+    db_session.commit()
+
+    response = auth_client.post("/api/integrations/gog/sync", json={"gogProductIds": [PRODUCT_ID]})
+
+    assert response.status_code == 200
+    assert response.json() == {"synced": 1, "failed": 0, "failures": []}
+    assert (
+        db_session.query(LibraryItem)
+        .filter_by(game_id=game.id, status=LibraryStatus.WISHLIST)
+        .count()
+        == 0
+    )
+    assert (
+        db_session.query(LibraryItem)
+        .filter_by(game_id=game.id, status=LibraryStatus.OWNED)
+        .one()
+        .acquired_at
+        == date.today()
+    )
+    assert db_session.query(GogWishlistEntry).filter_by(gog_product_id=PRODUCT_ID).count() == 0
+
+
+def test_ignore_and_unignore_gog_wishlist_entry(auth_client, db_session):
+    _seed_matched_wishlist_entry(db_session)
+
+    ignored = auth_client.post(f"/api/integrations/gog/wishlist/{PRODUCT_ID}/ignore").json()
+    assert ignored["status"] == "ignored"
+
+    restored = auth_client.post(f"/api/integrations/gog/wishlist/{PRODUCT_ID}/unignore").json()
+    assert restored["status"] == "new"
+
+
+def test_bulk_ignore_gog_wishlist_entries(auth_client, db_session):
+    # Guards the route-ordering trap: "/gog/wishlist/ignore" must reach the bulk
+    # wishlist route, not the "/gog/{gog_product_id}/ignore" route (which would
+    # 422 on "wishlist").
+    _seed_matched_wishlist_entry(db_session)
+
+    response = auth_client.post("/api/integrations/gog/wishlist/ignore", json={"gogProductIds": [PRODUCT_ID]})
+
+    assert response.status_code == 200
+    assert response.json() == {"ignored": 1, "failed": 0, "failures": []}
+    [entry] = auth_client.get("/api/integrations/gog/wishlist/entries").json()
+    assert entry["status"] == "ignored"
+
+
+def test_relink_gog_wishlist_entry_onto_a_game_linked_elsewhere_conflicts(auth_client, db_session):
+    game_a = _seed_matched_wishlist_entry(db_session, gog_product_id=PRODUCT_ID)
+    game_b = Game(igdb_id=245, name="Cyberpunk 2077", slug="cyberpunk-2077", category=GameCategory.MAIN_GAME)
+    db_session.add(game_b)
+    db_session.commit()
+    db_session.add(GogWishlistEntry(gog_product_id=1207658885, gog_name="Cyberpunk 2077", game_id=game_b.id))
+    db_session.commit()
+
+    response = auth_client.post(
+        f"/api/integrations/gog/wishlist/{PRODUCT_ID}/relink", json={"gameId": game_b.id}
+    )
+
+    assert response.status_code == 409
+    assert game_a.id != game_b.id
+
+
+def test_unlink_gog_wishlist_entry_clears_the_match(auth_client, db_session):
+    _seed_matched_wishlist_entry(db_session)
+
+    unlinked = auth_client.post(f"/api/integrations/gog/wishlist/{PRODUCT_ID}/unlink").json()
+
+    assert unlinked["status"] == "no_match"
+    assert unlinked["gameId"] is None

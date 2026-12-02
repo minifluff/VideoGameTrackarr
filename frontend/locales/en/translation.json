@@ -1812,7 +1812,7 @@
     },
     "gogSync": {
       "heading": "GOG Sync",
-      "tableHeading": "GOG Library",
+      "tableHeading": "GOG Library & Wishlist",
       "emptyState": "Nothing here yet. Connect GOG in Settings → Integrations, then run Import.",
       "columnName": "Name",
       "columnStatus": "Status",
@@ -1823,7 +1823,8 @@
         "noMatch": "No catalog match",
         "new": "New",
         "upToDate": "Up to date",
-        "ignored": "Ignored"
+        "ignored": "Ignored",
+        "alreadyWishlisted": "Already wishlisted"
       },
       "selectAllTooltip": "Selects every row on this page, including collapsed DLC",
       "selectedCount_one": "{{count}} selected",
@@ -1839,7 +1840,7 @@
       "nothingOnPageNotice": "Nothing to sync on this page.",
       "hideSyncedLabel": "Hide synced",
       "ignoredOnlyLabel": "Ignored only",
-      "hideSyncedTooltip": "Hides entries that are up to date or ignored",
+      "hideSyncedTooltip": "Hides entries that are up to date, already wishlisted or ignored",
       "allSyncedState": "Everything is synced. Turn off Hide synced to see every entry.",
       "ignoredEmptyState": "No ignored entries.",
       "runImportButton": "Run Import",
@@ -1880,13 +1881,23 @@
       "confirmSingleTitle": "Sync \"{{name}}\"?",
       "confirmBulkTitle": "Sync {{count}} entries?",
       "confirmAddDescription": "This will add \"{{name}}\" to your library (GOG Galaxy, Digital, GOG).",
-      "confirmBulkIntro": "This will add {{count}} games to your library (GOG Galaxy, Digital, GOG).",
+      "confirmBulkIntro": "This will add {{list}}, straight from GOG.",
       "confirmAddonNote_one": "This will also sync {{count}} DLC.",
       "confirmAddonNote_other": "This will also sync {{count}} DLC.",
       "syncAllButton": "Sync all",
       "unignoreButton": "Unignore",
       "unignoreErrorToast": "Could not unignore this entry. Please try again.",
-      "unignoreNoMatchToast": "Un-ignored. Run Import to try matching it to IGDB again."
+      "unignoreNoMatchToast": "Un-ignored. Run Import to try matching it to IGDB again.",
+      "columnGogStatus": "GOG Status",
+      "gogStatusOwned": "Owned",
+      "gogStatusWishlisted": "Wishlisted",
+      "confirmBulkOwnedNewPart_one": "{{count}} new game to your library",
+      "confirmBulkOwnedNewPart_other": "{{count}} new games to your library",
+      "confirmBulkWishlistNewPart_one": "{{count}} game to your wishlist",
+      "confirmBulkWishlistNewPart_other": "{{count}} games to your wishlist",
+      "wishlist": {
+        "confirmAddDescription": "This will add \"{{name}}\" to your Wishlist (GOG Galaxy, Digital, GOG)."
+      }
     },
     "epicSync": {
       "heading": "Epic Store Sync",

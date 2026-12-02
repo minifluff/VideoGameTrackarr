@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app.models.catalog import Game, GameCategory
-from app.models.gog import GogDownload, GogDownloadStatus, GogLibraryEntry
+from app.models.gog import GogDownload, GogDownloadStatus, GogLibraryEntry, GogWishlistEntry
 from app.models.itad import ItadPriceCache
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.models.nintendo import NintendoPriceCache
@@ -55,6 +55,7 @@ def test_reset_deletes_gog_entries_downloads_files_and_price_caches(db_session, 
     game = _seed(db_session)
 
     db_session.add(GogLibraryEntry(gog_product_id=1207658695, gog_name="Hollow Knight", game_id=game.id))
+    db_session.add(GogWishlistEntry(gog_product_id=1207658885, gog_name="Hollow Knight 2", game_id=None))
     db_session.add(ItadPriceCache(game_id=game.id, itad_game_id="123"))
     db_session.add(PlatPricesCache(game_id=game.id, ppid="456"))
     db_session.add(NintendoPriceCache(game_id=game.id, nsuid="789"))
@@ -101,6 +102,7 @@ def test_reset_deletes_gog_entries_downloads_files_and_price_caches(db_session, 
 
     assert result["games_deleted"] == 1
     assert db_session.scalars(select(GogLibraryEntry)).all() == []
+    assert db_session.scalars(select(GogWishlistEntry)).all() == []
     assert db_session.scalars(select(GogDownload)).all() == []
     assert db_session.scalars(select(ItadPriceCache)).all() == []
     assert db_session.scalars(select(PlatPricesCache)).all() == []

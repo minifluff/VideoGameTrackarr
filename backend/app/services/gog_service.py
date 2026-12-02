@@ -14,7 +14,13 @@ from app.core.security import decrypt_smb_password, encrypt_smb_password
 from app.models.gog import GogDownload, GogDownloadStatus, GogLibraryEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.models.system import User
-from app.repositories import game_repository, gog_repository, library_item_repository, platform_repository
+from app.repositories import (
+    game_repository,
+    gog_repository,
+    gog_wishlist_repository,
+    library_item_repository,
+    platform_repository,
+)
 from app.services import gog_download_service, integrations_service, library_service, token_refresh
 from app.services.exceptions import ConflictError, NotFoundError
 from app.services.gog_client import (
@@ -175,6 +181,19 @@ def _sync_one(db: Session, entry: GogLibraryEntry) -> None:
             digital_storefront="GOG",
             acquired_at=date.today(),
         )
+
+    # The game may have been wishlisted (and even wishlist-synced) before it was bought —
+    # now that it's owned, the wishlist library item and any stale wishlist GOG entry
+    # for this product go away so the game doesn't live in both lists. The fresh owned
+    # copy above carries acquired_at=today; the wishlist copy is deleted rather than
+    # flipped, the same as Steam Sync does.
+    for wishlist_item in library_item_repository.list_library_items(
+        db, entry.game_id, status=LibraryStatus.WISHLIST
+    ):
+        library_service.delete_library_item(db, wishlist_item.id)
+    stale_wishlist_entry = gog_wishlist_repository.get_entry(db, entry.gog_product_id)
+    if stale_wishlist_entry is not None:
+        db.delete(stale_wishlist_entry)
 
     # Syncing a parent also syncs any of its DLC/expansion/pack children that are themselves
     # owned on GOG — one level only (Game.addons is already scoped to hierarchical

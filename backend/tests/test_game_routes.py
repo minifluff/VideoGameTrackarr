@@ -13,7 +13,7 @@ from app.models.catalog import (
     Platform,
 )
 from app.models.epic import EpicLibraryEntry
-from app.models.gog import GogLibraryEntry
+from app.models.gog import GogLibraryEntry, GogWishlistEntry
 from app.models.itad import ItadPriceCache
 from app.models.library import (
     GameProgress,
@@ -1138,6 +1138,7 @@ def test_delete_game_nulls_store_entry_links(auth_client, db_session, seed_game)
             SteamLibraryEntry(steam_app_id=100, steam_name="Test Game", game_id=seed_game.id),
             SteamWishlistEntry(steam_app_id=101, steam_name="Test Game", game_id=seed_game.id),
             GogLibraryEntry(gog_product_id=200, gog_name="Test Game", game_id=seed_game.id),
+            GogWishlistEntry(gog_product_id=201, gog_name="Test Game", game_id=seed_game.id),
             PlayniteLibraryEntry(playnite_id="playnite-1", playnite_name="Test Game", game_id=seed_game.id),
             SteamLibraryEntry(steam_app_id=102, steam_name="Test Game DLC", game_id=addon.id),
         ]
@@ -1155,6 +1156,7 @@ def test_delete_game_nulls_store_entry_links(auth_client, db_session, seed_game)
     assert db_session.query(SteamLibraryEntry).count() == 2
     assert db_session.query(SteamWishlistEntry).one().game_id is None
     assert db_session.query(GogLibraryEntry).one().game_id is None
+    assert db_session.query(GogWishlistEntry).one().game_id is None
     assert db_session.query(PlayniteLibraryEntry).one().game_id is None
 
 
