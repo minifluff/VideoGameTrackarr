@@ -18,6 +18,7 @@ vi.mock("../../hooks/useHardwareStats", () => ({
 }));
 vi.mock("../../hooks/useInsights", () => ({
   useOnSale: () => ({ data: undefined, isLoading: true }),
+  useAttentionCounts: () => ({ data: undefined, isLoading: true }),
   useMissingAddons: () => ({ data: undefined }),
   useDuplicateLibraryItems: () => ({ data: undefined }),
   useAccessoriesWithoutOwnedHardware: () => ({ data: undefined }),
