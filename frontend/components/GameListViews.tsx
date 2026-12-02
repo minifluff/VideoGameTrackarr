@@ -334,8 +334,20 @@ export function GameTable(props: GameTableProps) {
   // Checkbox column + cover + name + library + type + year + platforms +
   // play status + rating + labels.
   const columnCount = selecting ? 10 : 9;
-  const topSpacer = virtualItems.length > 0 ? virtualItems[0].start : 0;
-  const bottomSpacer = virtualItems.length > 0 ? totalSize - virtualItems[virtualItems.length - 1].end : 0;
+  // Virtual item starts are DOCUMENT-relative: the measurements begin at
+  // scrollMargin (the table body's document offset — @tanstack/virtual-core
+  // builds them from `runningStart = paddingStart + scrollMargin`, and
+  // VirtualGameGrid positions its rows at `translateY(start - scrollMargin)`
+  // for the same reason). The spacer rows live INSIDE the tbody, so their
+  // heights must be element-relative — subtract scrollMargin, or the first
+  // rows are pushed down by the table's own distance from the top of the
+  // page (a ~350px blank section under the header on a real page; invisible
+  // in jsdom, where the tbody sits at offset 0).
+  const topSpacer = virtualItems.length > 0 ? virtualItems[0].start - scrollMargin : 0;
+  const bottomSpacer =
+    virtualItems.length > 0
+      ? totalSize - (virtualItems[virtualItems.length - 1].end - scrollMargin)
+      : 0;
 
   const header = (field: GameSortField, label: ReactNode, sx?: object) => (
     <SortHeaderCell field={field} sort={sort} onSort={onSortChange} sx={sx}>

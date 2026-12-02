@@ -182,6 +182,33 @@ describe("GameTable", () => {
     expect(screen.queryByRole("row", { name: "Game 100" })).not.toBeInTheDocument();
   });
 
+  it("renders the first row flush under the header when the table sits below the page top", () => {
+    // Regression test for the blank-section bug: the virtualizer's item
+    // starts are document-relative (they begin at scrollMargin, the tbody's
+    // document offset), so a table 350px down the page rendered a 350px top
+    // spacer inside the tbody and pushed the first rows down by that much.
+    // jsdom lays everything out at offset 0, so the tbody must report a
+    // real-world top here for the bug to show.
+    const rectSpy = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        const top = this instanceof HTMLTableSectionElement ? 350 : 0;
+        return { x: 0, y: top, top, left: 0, bottom: 0, right: 0, width: 0, height: 0, toJSON: () => ({}) } as DOMRect;
+      });
+    try {
+      const manyGames = Array.from({ length: 100 }, (_, index) =>
+        makeGame({ id: index + 1, uuid: `uuid-${index + 1}`, name: `Game ${index + 1}` })
+      );
+      render(<GameTable {...rowProps(manyGames)} sort="name_asc" onSortChange={vi.fn()} />);
+
+      // Only the bottom spacer exists — no top spacer pushing the rows down.
+      expect(document.querySelectorAll("tbody tr[aria-hidden='true']")).toHaveLength(1);
+      expect(screen.getByRole("row", { name: "Game 1" })).toBeInTheDocument();
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
   it("selection and row click work on a long list's visible rows", async () => {
     const manyGames = Array.from({ length: 100 }, (_, index) =>
       makeGame({ id: index + 1, uuid: `uuid-${index + 1}`, name: `Game ${index + 1}` })
