@@ -161,9 +161,10 @@ describe("GameList views", () => {
     window.localStorage.setItem("vgt.pref.games.view", JSON.stringify("timeline"));
     renderGameList();
 
-    // The page title is an h1; the timeline year headers are h6.
+    // The page title is an h1; the timeline year headers are h6. The default
+    // sort is name A-Z (ascending), so the release years run oldest first.
     const headings = screen.getAllByRole("heading", { level: 6 }).map((heading) => heading.textContent);
-    expect(headings).toEqual(["2020", "2000", "Unknown"]);
+    expect(headings).toEqual(["2000", "2020", "Unknown"]);
   });
 
   it("persists a view picked in Options across a fresh visit", async () => {

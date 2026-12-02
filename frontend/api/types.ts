@@ -139,6 +139,10 @@ export interface GameSummary {
   // Only on a GET /api/games search: the alternative name that matched when the game's own
   // name didn't (e.g. "GTA 6" for Grand Theft Auto VI). Shown by the header search.
   matchedAlias?: string | null;
+  // The Date Added sort's effective date, as unix seconds (see the backend's
+  // _effective_date_added_epoch) — only populated by GET /api/games. The
+  // Timeline view groups by its year when the list is sorted by Date Added.
+  dateAdded?: number | null;
 }
 
 export interface GameProgress {

@@ -708,6 +708,7 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
             selecting={selectionMode}
             selectedIds={selectedIds}
             onToggleSelect={toggleSelected}
+            sort={sort}
           />
         ) : (
           <VirtualGameGrid

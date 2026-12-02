@@ -196,8 +196,41 @@ describe("GameCompactRows", () => {
 });
 
 describe("GameTimelineRows", () => {
-  it("groups by year, newest first, Unknown last, keeping order within a year", () => {
-    render(<GameTimelineRows {...rowProps([alpha, delta, beta, gamma])} />);
+  // Same June epochs as above, reused as added dates: a game released in 2000
+  // but added in 2020 (and the reverse) proves which date the grouping uses.
+  const addedNew = makeGame({
+    id: 5,
+    uuid: "uuid-5",
+    igdbId: 500,
+    name: "Added New",
+    slug: "added-new",
+    firstReleaseDate: 962409600,
+    dateAdded: 1590969600,
+    ownedPlatforms: ["PC"],
+  });
+  const addedOld = makeGame({
+    id: 6,
+    uuid: "uuid-6",
+    igdbId: 600,
+    name: "Added Old",
+    slug: "added-old",
+    firstReleaseDate: 1590969600,
+    dateAdded: 962409600,
+    ownedPlatforms: ["Switch"],
+  });
+  const addedSame = makeGame({
+    id: 7,
+    uuid: "uuid-7",
+    igdbId: 700,
+    name: "Added Same",
+    slug: "added-same",
+    firstReleaseDate: 963619200,
+    dateAdded: 963619200,
+    ownedPlatforms: ["Switch"],
+  });
+
+  it("groups by release year, newest first, Unknown last, keeping order within a year", () => {
+    render(<GameTimelineRows {...rowProps([alpha, delta, beta, gamma])} sort="release_date_desc" />);
 
     const headings = screen.getAllByRole("heading").map((heading) => heading.textContent);
     expect(headings).toEqual(["2020", "2000", "Unknown"]);
@@ -208,9 +241,49 @@ describe("GameTimelineRows", () => {
     expect(alphaRow.compareDocumentPosition(deltaRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("groups by release year oldest first for an ascending sort", () => {
+    render(<GameTimelineRows {...rowProps([alpha, delta, beta, gamma])} sort="release_date_asc" />);
+
+    const headings = screen.getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings).toEqual(["2000", "2020", "Unknown"]);
+  });
+
+  it("groups by added year for a date-added sort, newest first", () => {
+    // Added New was released in 2000 but added in 2020; Added Old is the
+    // reverse — the added year, not the release year, decides the group.
+    render(
+      <GameTimelineRows {...rowProps([addedOld, addedNew, addedSame, gamma])} sort="date_added_desc" />
+    );
+
+    const headings = screen.getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings).toEqual(["2020", "2000", "Unknown"]);
+
+    // Added Old and Added Same share the 2000 added year and stay in list order.
+    const oldRow = screen.getByRole("button", { name: "Added Old" });
+    const sameRow = screen.getByRole("button", { name: "Added Same" });
+    expect(oldRow.compareDocumentPosition(sameRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("groups by added year oldest first for an ascending date-added sort", () => {
+    render(
+      <GameTimelineRows {...rowProps([addedOld, addedNew, addedSame, gamma])} sort="date_added_asc" />
+    );
+
+    const headings = screen.getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings).toEqual(["2000", "2020", "Unknown"]);
+  });
+
+  it("groups by release year for a non-date sort, following its direction", () => {
+    // Name A-Z is ascending, so the release years run oldest first.
+    render(<GameTimelineRows {...rowProps([alpha, delta, beta, gamma])} sort="name_asc" />);
+
+    const headings = screen.getAllByRole("heading").map((heading) => heading.textContent);
+    expect(headings).toEqual(["2000", "2020", "Unknown"]);
+  });
+
   it("opens the game on row click", async () => {
     const props = rowProps([alpha, delta, beta, gamma]);
-    render(<GameTimelineRows {...props} />);
+    render(<GameTimelineRows {...props} sort="release_date_desc" />);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Beta" }));

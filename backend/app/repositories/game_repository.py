@@ -63,6 +63,10 @@ class GameWithStatus:
     wishlisted: bool
     play_status: PlayStatus | None
     rating: float | None
+    # The Date Added sort's effective date, as unix seconds (see
+    # _effective_date_added_epoch) — only populated by list_top_level_games;
+    # the single-game and addons queries leave the default None.
+    date_added: int | None = None
 
 
 def platform_copy_exists(
@@ -134,7 +138,16 @@ def _rating_subquery(game_id_column: ColumnElement[int]) -> ColumnElement[float 
 
 
 def _row_to_game_with_status(row: Any) -> GameWithStatus:
-    return GameWithStatus(game=row[0], owned=bool(row[1]), wishlisted=bool(row[2]), play_status=row[3], rating=row[4])
+    return GameWithStatus(
+        game=row[0],
+        owned=bool(row[1]),
+        wishlisted=bool(row[2]),
+        play_status=row[3],
+        rating=row[4],
+        # Only list_top_level_games selects the sixth column; the single-game
+        # and addons queries select five.
+        date_added=row[5] if len(row) > 5 else None,
+    )
 
 
 # What counts as a browsable "game" in the main games list / Dashboard / a Collection's or
@@ -725,6 +738,12 @@ def list_top_level_games(
         _wishlisted_exists(Game.id),
         _play_status_subquery(Game.id),
         _rating_subquery(Game.id),
+        # The Date Added sort's effective date, carried so the list response can
+        # expose it (GameSummaryResponse.date_added) — the same expression the
+        # DATE_ADDED_* sort orders by, so the Timeline groups by exactly the
+        # value the sort uses. No extra query: this is the same select the sort
+        # already evaluates.
+        _effective_date_added_epoch(),
     ).where(Game.parent_game_id.is_(None), _is_browsable_game(Game.category))
     # Always-applied AND-scope, independent of the user-editable collection_ids/franchise_ids
     # OR-filter above/below — this is what lets a Collection/Series detail page hard-scope to

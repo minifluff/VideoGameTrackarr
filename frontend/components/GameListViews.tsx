@@ -59,6 +59,13 @@ interface RowsProps {
   onToggleSelect: (gameId: number) => void;
 }
 
+interface TimelineProps extends RowsProps {
+  // The list's sort: Date Added groups by the year the game was effectively
+  // added, every other sort groups by the release year, and the year order
+  // follows the sort direction.
+  sort: GameSortOption;
+}
+
 // A row opens its game (or toggles it while selecting) on click, Enter or Space, like a card.
 function rowHandlers(game: GameSummary, { onOpen, selecting, onToggleSelect }: RowsProps) {
   const activate = () => (selecting ? onToggleSelect(game.id) : onOpen(game));
@@ -401,26 +408,33 @@ export function GameCompactRows(props: RowsProps) {
   );
 }
 
-// Timeline view: the same slim rows, grouped under year headers from the release date —
-// newest year first, games with no date under "Unknown" last. Within a year the list
-// keeps its current sort order (the grouping preserves the incoming order).
-export function GameTimelineRows(props: RowsProps) {
+// Timeline view: the same slim rows, grouped under year headers. Which date the
+// year comes from follows the active sort: Date Added groups by the year the
+// game was effectively added, every other sort groups by the release year.
+// The year order follows the sort direction (ascending = oldest first); games
+// with no date for the active grouping go under "Unknown", always last.
+// Within a year the list keeps its current sort order (the grouping preserves
+// the incoming order).
+export function GameTimelineRows(props: TimelineProps) {
   const { t } = useTranslation();
+  const { sort } = props;
   const groups = useMemo(() => {
+    const byDateAdded = gameSortField(sort) === "date_added";
     const byYear = new Map<number | null, GameSummary[]>();
     props.games.forEach((game) => {
-      const year = getReleaseYear(game.firstReleaseDate);
+      const year = getReleaseYear(byDateAdded ? game.dateAdded : game.firstReleaseDate);
       const list = byYear.get(year) ?? [];
       list.push(game);
       byYear.set(year, list);
     });
+    const direction = gameSortDirection(sort);
     const years = [...byYear.keys()].sort((a, b) => {
       if (a === null) return 1;
       if (b === null) return -1;
-      return b - a;
+      return direction === "desc" ? b - a : a - b;
     });
     return years.map((year) => ({ year, games: byYear.get(year) ?? [] }));
-  }, [props.games]);
+  }, [props.games, sort]);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column" }}>

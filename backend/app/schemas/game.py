@@ -58,6 +58,11 @@ class GameSummaryResponse(CamelModel):
     # platform chips on game cards. Only populated by the main games-list route;
     # other callers leave the default empty list.
     owned_platforms: list[str] = []
+    # The Date Added sort's effective date, as unix seconds (see
+    # game_repository._effective_date_added_epoch) — only populated by the main
+    # games-list route; other callers leave the default None. The Timeline view
+    # groups by its year when the list is sorted by Date Added.
+    date_added: int | None = None
     # Only with a search, on GET /api/games: the alternative name that matched when the game's
     # own name didn't (e.g. "GTA 6" for Grand Theft Auto VI), so the header search can say why
     # the game turned up. None everywhere else.
@@ -183,6 +188,7 @@ def game_summary_from_orm(
         is_on_sale=status.game.id in on_sale_game_ids,
         owned_platforms=owned_platforms if owned_platforms is not None else [],
         matched_alias=matched_alias,
+        date_added=status.date_added,
     )
 
 
