@@ -37,6 +37,8 @@ interface AppearanceContextValue {
   setHideDashboardMenu: (hide: boolean) => void;
   hideGamesMenu: boolean;
   setHideGamesMenu: (hide: boolean) => void;
+  hideToysToLifeMenu: boolean;
+  setHideToysToLifeMenu: (hide: boolean) => void;
   hideEventsMenu: boolean;
   setHideEventsMenu: (hide: boolean) => void;
   hideAchievementsMenu: boolean;
@@ -65,6 +67,8 @@ interface AppearanceContextValue {
   setHideGameDetailsNotes: (hide: boolean) => void;
   startPage: StartPage;
   setStartPage: (page: StartPage) => void;
+  menuOrder: string[];
+  setMenuOrder: (order: string[]) => void;
   resetAppearance: () => void;
 }
 
@@ -83,6 +87,8 @@ const AppearanceContext = createContext<AppearanceContextValue>({
   setHideDashboardMenu: () => {},
   hideGamesMenu: false,
   setHideGamesMenu: () => {},
+  hideToysToLifeMenu: false,
+  setHideToysToLifeMenu: () => {},
   hideEventsMenu: false,
   setHideEventsMenu: () => {},
   hideAchievementsMenu: false,
@@ -111,6 +117,8 @@ const AppearanceContext = createContext<AppearanceContextValue>({
   setHideGameDetailsNotes: () => {},
   startPage: DEFAULT_START_PAGE,
   setStartPage: () => {},
+  menuOrder: [],
+  setMenuOrder: () => {},
   resetAppearance: () => {},
 });
 
@@ -123,6 +131,7 @@ const CARD_SIZE_STORAGE_KEY = "vgt.cardSize";
 const HIDE_HARDWARE_STORAGE_KEY = "vgt.hideHardwareMenu";
 const HIDE_DASHBOARD_STORAGE_KEY = "vgt.hideDashboardMenu";
 const HIDE_GAMES_STORAGE_KEY = "vgt.hideGamesMenu";
+const HIDE_TOYS_TO_LIFE_STORAGE_KEY = "vgt.hideToysToLifeMenu";
 const HIDE_EVENTS_STORAGE_KEY = "vgt.hideEventsMenu";
 const HIDE_ACHIEVEMENTS_STORAGE_KEY = "vgt.hideAchievementsMenu";
 const HIDE_INSIGHTS_STORAGE_KEY = "vgt.hideInsightsMenu";
@@ -137,6 +146,7 @@ const HIDE_GAME_DETAILS_PROGRESS_STORAGE_KEY = "vgt.hideGameDetailsProgress";
 const HIDE_GAME_DETAILS_GUIDES_STORAGE_KEY = "vgt.hideGameDetailsGuides";
 const HIDE_GAME_DETAILS_NOTES_STORAGE_KEY = "vgt.hideGameDetailsNotes";
 const START_PAGE_STORAGE_KEY = "vgt.startPage";
+const MENU_ORDER_STORAGE_KEY = "vgt.menuOrder";
 
 const HEX_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
@@ -180,6 +190,19 @@ function readStoredHideMenu(key: string): boolean {
 function readStoredStartPage(): StartPage {
   const stored = localStorage.getItem(START_PAGE_STORAGE_KEY);
   return stored && isValidStartPage(stored) ? stored : DEFAULT_START_PAGE;
+}
+
+function readStoredMenuOrder(): string[] {
+  const stored = localStorage.getItem(MENU_ORDER_STORAGE_KEY);
+  if (!stored) return [];
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed)
+      ? parsed.filter((path): path is string => typeof path === "string")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function readStoredCardSize(): number {
@@ -238,6 +261,9 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
   const [hideGamesMenu, setHideGamesMenuState] = useState<boolean>(() =>
     readStoredHideMenu(HIDE_GAMES_STORAGE_KEY)
   );
+  const [hideToysToLifeMenu, setHideToysToLifeMenuState] = useState<boolean>(() =>
+    readStoredHideMenu(HIDE_TOYS_TO_LIFE_STORAGE_KEY)
+  );
   const [hideEventsMenu, setHideEventsMenuState] = useState<boolean>(() =>
     readStoredHideMenu(HIDE_EVENTS_STORAGE_KEY)
   );
@@ -278,6 +304,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     readStoredHideMenu(HIDE_GAME_DETAILS_NOTES_STORAGE_KEY)
   );
   const [startPage, setStartPageState] = useState<StartPage>(readStoredStartPage);
+  const [menuOrder, setMenuOrderState] = useState<string[]>(readStoredMenuOrder);
   const [loadedFromServer, setLoadedFromServer] = useState(false);
 
   // Load from server on mount (overrides localStorage if different)
@@ -315,6 +342,13 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
         if (typeof settings.hideGamesMenu === "boolean") {
           setHideGamesMenuState(settings.hideGamesMenu);
           localStorage.setItem(HIDE_GAMES_STORAGE_KEY, String(settings.hideGamesMenu));
+        }
+        if (typeof settings.hideToysToLifeMenu === "boolean") {
+          setHideToysToLifeMenuState(settings.hideToysToLifeMenu);
+          localStorage.setItem(
+            HIDE_TOYS_TO_LIFE_STORAGE_KEY,
+            String(settings.hideToysToLifeMenu)
+          );
         }
         if (typeof settings.hideEventsMenu === "boolean") {
           setHideEventsMenuState(settings.hideEventsMenu);
@@ -399,6 +433,13 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
           setStartPageState(settings.startPage);
           localStorage.setItem(START_PAGE_STORAGE_KEY, settings.startPage);
         }
+        if (Array.isArray(settings.menuOrder)) {
+          const order = settings.menuOrder.filter(
+            (path): path is string => typeof path === "string"
+          );
+          setMenuOrderState(order);
+          localStorage.setItem(MENU_ORDER_STORAGE_KEY, JSON.stringify(order));
+        }
         setLoadedFromServer(true);
       })
       .catch(() => {
@@ -415,6 +456,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     hideHardwareMenu?: boolean;
     hideDashboardMenu?: boolean;
     hideGamesMenu?: boolean;
+    hideToysToLifeMenu?: boolean;
     hideEventsMenu?: boolean;
     hideAchievementsMenu?: boolean;
     hideInsightsMenu?: boolean;
@@ -429,6 +471,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     hideGameDetailsGuides?: boolean;
     hideGameDetailsNotes?: boolean;
     startPage?: StartPage;
+    menuOrder?: string[];
   }) => {
     if (!loadedFromServer) return; // don't overwrite server before we've loaded
     updateAppearance(patch).catch(() => {
@@ -487,6 +530,12 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     setHideGamesMenuState(hide);
     localStorage.setItem(HIDE_GAMES_STORAGE_KEY, String(hide));
     persist({ hideGamesMenu: hide });
+  };
+
+  const setHideToysToLifeMenu = (hide: boolean) => {
+    setHideToysToLifeMenuState(hide);
+    localStorage.setItem(HIDE_TOYS_TO_LIFE_STORAGE_KEY, String(hide));
+    persist({ hideToysToLifeMenu: hide });
   };
 
   const setHideEventsMenu = (hide: boolean) => {
@@ -576,6 +625,12 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     persist({ startPage: page });
   };
 
+  const setMenuOrder = (order: string[]) => {
+    setMenuOrderState(order);
+    localStorage.setItem(MENU_ORDER_STORAGE_KEY, JSON.stringify(order));
+    persist({ menuOrder: order });
+  };
+
   const resetAppearance = () => {
     setAccentColorState(SEED_COLOR_HEX);
     setAppTitleState(DEFAULT_APP_TITLE);
@@ -584,6 +639,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     setHideHardwareMenuState(false);
     setHideDashboardMenuState(false);
     setHideGamesMenuState(false);
+    setHideToysToLifeMenuState(false);
     setHideEventsMenuState(false);
     setHideAchievementsMenuState(false);
     setHideInsightsMenuState(false);
@@ -598,6 +654,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     setHideGameDetailsGuidesState(false);
     setHideGameDetailsNotesState(false);
     setStartPageState(DEFAULT_START_PAGE);
+    setMenuOrderState([]);
     localStorage.removeItem(ACCENT_STORAGE_KEY);
     localStorage.removeItem(TITLE_STORAGE_KEY);
     localStorage.removeItem(ICON_STORAGE_KEY);
@@ -605,6 +662,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     localStorage.removeItem(HIDE_HARDWARE_STORAGE_KEY);
     localStorage.removeItem(HIDE_DASHBOARD_STORAGE_KEY);
     localStorage.removeItem(HIDE_GAMES_STORAGE_KEY);
+    localStorage.removeItem(HIDE_TOYS_TO_LIFE_STORAGE_KEY);
     localStorage.removeItem(HIDE_EVENTS_STORAGE_KEY);
     localStorage.removeItem(HIDE_ACHIEVEMENTS_STORAGE_KEY);
     localStorage.removeItem(HIDE_INSIGHTS_STORAGE_KEY);
@@ -619,6 +677,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
     localStorage.removeItem(HIDE_GAME_DETAILS_GUIDES_STORAGE_KEY);
     localStorage.removeItem(HIDE_GAME_DETAILS_NOTES_STORAGE_KEY);
     localStorage.removeItem(START_PAGE_STORAGE_KEY);
+    localStorage.removeItem(MENU_ORDER_STORAGE_KEY);
     persist({
       accentColor: SEED_COLOR_HEX,
       appTitle: DEFAULT_APP_TITLE,
@@ -627,6 +686,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
       hideHardwareMenu: false,
       hideDashboardMenu: false,
       hideGamesMenu: false,
+      hideToysToLifeMenu: false,
       hideEventsMenu: false,
       hideAchievementsMenu: false,
       hideInsightsMenu: false,
@@ -641,6 +701,7 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
       hideGameDetailsGuides: false,
       hideGameDetailsNotes: false,
       startPage: DEFAULT_START_PAGE,
+      menuOrder: [],
     });
   };
 
@@ -673,6 +734,8 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
         setHideDashboardMenu,
         hideGamesMenu,
         setHideGamesMenu,
+        hideToysToLifeMenu,
+        setHideToysToLifeMenu,
         hideEventsMenu,
         setHideEventsMenu,
         hideAchievementsMenu,
@@ -701,6 +764,8 @@ export const AppearanceProvider = ({ children }: { children: ReactNode }) => {
         setHideGameDetailsNotes,
         startPage,
         setStartPage,
+        menuOrder,
+        setMenuOrder,
         resetAppearance,
       }}
     >

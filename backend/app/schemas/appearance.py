@@ -11,6 +11,7 @@ class AppearanceSettingsResponse(CamelModel):
     hide_hardware_menu: bool
     hide_dashboard_menu: bool
     hide_games_menu: bool
+    hide_toys_to_life_menu: bool
     hide_events_menu: bool
     hide_achievements_menu: bool
     hide_insights_menu: bool
@@ -25,6 +26,7 @@ class AppearanceSettingsResponse(CamelModel):
     hide_game_details_guides: bool
     hide_game_details_notes: bool
     start_page: str
+    menu_order: list[str]
 
 
 class AppearanceSettingsUpdate(CamelModel):
@@ -35,6 +37,7 @@ class AppearanceSettingsUpdate(CamelModel):
     hide_hardware_menu: bool | None = None
     hide_dashboard_menu: bool | None = None
     hide_games_menu: bool | None = None
+    hide_toys_to_life_menu: bool | None = None
     hide_events_menu: bool | None = None
     hide_achievements_menu: bool | None = None
     hide_insights_menu: bool | None = None
@@ -49,3 +52,4 @@ class AppearanceSettingsUpdate(CamelModel):
     hide_game_details_guides: bool | None = None
     hide_game_details_notes: bool | None = None
     start_page: str | None = Field(default=None, max_length=64)
+    menu_order: list[str] | None = None

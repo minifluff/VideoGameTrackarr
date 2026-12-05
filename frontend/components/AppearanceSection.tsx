@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
+import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import MenuItem from "@mui/material/MenuItem";
@@ -20,6 +23,9 @@ import {
   type StartPage,
 } from "../theme/AppearanceProvider";
 import { SEED_COLOR_HEX } from "../theme/m3Colors";
+import { getNavDestinations } from "../navigation/destinations";
+import { effectiveMenuOrder } from "../navigation/menuOrder";
+import { NAV_GROUPS } from "../navigation/Sidebar";
 
 const PRESET_COLORS = [
   "#7C4DFF", // default vivid purple
@@ -60,6 +66,8 @@ const AppearanceSection = () => {
     setHideDashboardMenu,
     hideGamesMenu,
     setHideGamesMenu,
+    hideToysToLifeMenu,
+    setHideToysToLifeMenu,
     hideEventsMenu,
     setHideEventsMenu,
     hideAchievementsMenu,
@@ -72,6 +80,8 @@ const AppearanceSection = () => {
     setHidePublicCollectionMenu,
     startPage,
     setStartPage,
+    menuOrder,
+    setMenuOrder,
     resetAppearance,
   } = useAppearance();
   const [titleDraft, setTitleDraft] = useState(appTitle);
@@ -94,6 +104,11 @@ const AppearanceSection = () => {
       labelKey: "settings.appearance.hideHardwareMenu",
       checked: hideHardwareMenu,
       onChange: setHideHardwareMenu,
+    },
+    {
+      labelKey: "settings.appearance.hideToysToLifeMenu",
+      checked: hideToysToLifeMenu,
+      onChange: setHideToysToLifeMenu,
     },
     {
       labelKey: "settings.appearance.hideEventsMenu",
@@ -121,6 +136,25 @@ const AppearanceSection = () => {
       onChange: setHidePublicCollectionMenu,
     },
   ];
+
+  // Every top-level destination in the order the menu currently shows it:
+  // the saved order where there is one, the NAV_GROUPS default elsewhere.
+  // Labels come from the destinations list itself, so they follow the language.
+  const menuOrderPaths = effectiveMenuOrder(
+    menuOrder,
+    NAV_GROUPS.flatMap((group) => group.items)
+  );
+  const destinationLabels = new Map(
+    getNavDestinations(t).map((destination) => [destination.to, destination.label])
+  );
+
+  const moveMenuItem = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= menuOrderPaths.length) return;
+    const next = [...menuOrderPaths];
+    [next[index], next[target]] = [next[target], next[index]];
+    setMenuOrder(next);
+  };
 
   const handleIconUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -163,11 +197,13 @@ const AppearanceSection = () => {
     hideHardwareMenu ||
     hideDashboardMenu ||
     hideGamesMenu ||
+    hideToysToLifeMenu ||
     hideEventsMenu ||
     hideAchievementsMenu ||
     hideInsightsMenu ||
     hideDisplayModeMenu ||
     hidePublicCollectionMenu ||
+    menuOrder.length > 0 ||
     startPage !== DEFAULT_START_PAGE;
 
   return (
@@ -364,6 +400,48 @@ const AppearanceSection = () => {
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 2 }}>
         {t("settings.appearance.hideMenuHelp")}
       </Typography>
+
+      <Typography variant="subtitle2" gutterBottom>
+        {t("settings.appearance.menuOrderHeading")}
+      </Typography>
+      <Box sx={{ mb: 2 }}>
+        {menuOrderPaths.map((to, index) => {
+          const label = destinationLabels.get(to) ?? to;
+          return (
+            <Box
+              key={to}
+              sx={{ display: "flex", alignItems: "center", gap: 1, maxWidth: 400 }}
+            >
+              <Typography variant="body2" sx={{ flexGrow: 1 }}>
+                {label}
+              </Typography>
+              <IconButton
+                size="small"
+                aria-label={t("settings.appearance.menuOrderMoveUp", { name: label })}
+                disabled={index === 0}
+                onClick={() => moveMenuItem(index, -1)}
+              >
+                <ArrowUpwardIcon fontSize="small" />
+              </IconButton>
+              <IconButton
+                size="small"
+                aria-label={t("settings.appearance.menuOrderMoveDown", { name: label })}
+                disabled={index === menuOrderPaths.length - 1}
+                onClick={() => moveMenuItem(index, 1)}
+              >
+                <ArrowDownwardIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          );
+        })}
+        {menuOrder.length > 0 && (
+          <Box sx={{ mt: 1 }}>
+            <Button variant="outlined" size="small" onClick={() => setMenuOrder([])}>
+              {t("settings.appearance.menuOrderReset")}
+            </Button>
+          </Box>
+        )}
+      </Box>
 
       <Typography variant="subtitle2" gutterBottom>
         {t("settings.appearance.startPage")}

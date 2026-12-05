@@ -8,6 +8,7 @@ export interface AppearanceSettings {
   hideHardwareMenu: boolean;
   hideDashboardMenu: boolean;
   hideGamesMenu: boolean;
+  hideToysToLifeMenu: boolean;
   hideEventsMenu: boolean;
   hideAchievementsMenu: boolean;
   hideInsightsMenu: boolean;
@@ -22,6 +23,7 @@ export interface AppearanceSettings {
   hideGameDetailsGuides: boolean;
   hideGameDetailsNotes: boolean;
   startPage: string;
+  menuOrder: string[];
 }
 
 export async function getAppearance(): Promise<AppearanceSettings> {

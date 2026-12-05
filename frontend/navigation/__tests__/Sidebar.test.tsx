@@ -64,11 +64,14 @@ beforeEach(() => {
 afterEach(() => {
   localStorage.removeItem("vgt.hideDashboardMenu");
   localStorage.removeItem("vgt.hideGamesMenu");
+  localStorage.removeItem("vgt.hideToysToLifeMenu");
+  localStorage.removeItem("vgt.hideHardwareMenu");
   localStorage.removeItem("vgt.hideEventsMenu");
   localStorage.removeItem("vgt.hideAchievementsMenu");
   localStorage.removeItem("vgt.hideInsightsMenu");
   localStorage.removeItem("vgt.hideDisplayModeMenu");
   localStorage.removeItem("vgt.hidePublicCollectionMenu");
+  localStorage.removeItem("vgt.menuOrder");
 });
 
 describe("Sidebar", () => {
@@ -166,6 +169,30 @@ describe("Sidebar", () => {
     expect(screen.queryByText("Stats")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Events" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("hides Toys to Life when its menu toggle is on", () => {
+    localStorage.setItem("vgt.hideToysToLifeMenu", "true");
+    renderSidebarWithAppearance("/");
+
+    expect(screen.queryByRole("link", { name: "Toys to Life" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Games" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Hardware" })).toBeInTheDocument();
+  });
+
+  it("renders destinations in the saved menu order, groups following their earliest item", () => {
+    localStorage.setItem("vgt.menuOrder", JSON.stringify(["/settings", "/insights"]));
+    renderSidebarWithAppearance("/");
+
+    const linkLabels = screen.getAllByRole("link").map((link) => link.textContent);
+    // System (Settings) jumps to the top; Stats follows because Insights was
+    // pulled up inside it, ahead of the whole Library group.
+    expect(linkLabels.indexOf("Settings")).toBeLessThan(linkLabels.indexOf("Insights"));
+    expect(linkLabels.indexOf("Insights")).toBeLessThan(linkLabels.indexOf("Achievements"));
+    expect(linkLabels.indexOf("Achievements")).toBeLessThan(linkLabels.indexOf("Dashboard"));
+    expect(linkLabels.indexOf("Dashboard")).toBeLessThan(linkLabels.indexOf("Games"));
+    expect(linkLabels.indexOf("Toys to Life")).toBeGreaterThan(linkLabels.indexOf("Hardware"));
+    expect(linkLabels.indexOf("Toys to Life")).toBeLessThan(linkLabels.indexOf("Events"));
   });
 
   it("shows Display Mode and Public Game Collection links at the bottom of the menu", () => {

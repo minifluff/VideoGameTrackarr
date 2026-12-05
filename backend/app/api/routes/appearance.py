@@ -31,6 +31,7 @@ def update_appearance(
         hide_hardware_menu=body.hide_hardware_menu,
         hide_dashboard_menu=body.hide_dashboard_menu,
         hide_games_menu=body.hide_games_menu,
+        hide_toys_to_life_menu=body.hide_toys_to_life_menu,
         hide_events_menu=body.hide_events_menu,
         hide_achievements_menu=body.hide_achievements_menu,
         hide_insights_menu=body.hide_insights_menu,
@@ -45,5 +46,6 @@ def update_appearance(
         hide_game_details_guides=body.hide_game_details_guides,
         hide_game_details_notes=body.hide_game_details_notes,
         start_page=body.start_page,
+        menu_order=body.menu_order,
     )
     return AppearanceSettingsResponse(**settings)

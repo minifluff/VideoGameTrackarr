@@ -8,12 +8,14 @@ def test_appearance_defaults_hide_hardware_menu_off(auth_client):
     assert response.json()["hideHardwareMenu"] is False
     assert response.json()["hideDashboardMenu"] is False
     assert response.json()["hideGamesMenu"] is False
+    assert response.json()["hideToysToLifeMenu"] is False
     assert response.json()["hideEventsMenu"] is False
     assert response.json()["hideAchievementsMenu"] is False
     assert response.json()["hideInsightsMenu"] is False
     assert response.json()["hideDisplayModeMenu"] is False
     assert response.json()["hidePublicCollectionMenu"] is False
     assert response.json()["startPage"] == "/"
+    assert response.json()["menuOrder"] == []
 
 
 def test_appearance_update_hide_hardware_menu_roundtrips(auth_client):
@@ -75,3 +77,36 @@ def test_appearance_update_ignores_invalid_start_page(auth_client):
     response = auth_client.put("/api/settings/appearance", json={"startPage": "/nowhere"})
 
     assert response.json()["startPage"] == "/achievements"
+
+
+def test_appearance_update_hide_toys_to_life_menu_roundtrips(auth_client):
+    response = auth_client.put(
+        "/api/settings/appearance", json={"hideToysToLifeMenu": True}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["hideToysToLifeMenu"] is True
+    assert auth_client.get("/api/settings/appearance").json()["hideToysToLifeMenu"] is True
+
+    response = auth_client.put(
+        "/api/settings/appearance", json={"hideToysToLifeMenu": False}
+    )
+    assert response.json()["hideToysToLifeMenu"] is False
+
+
+def test_appearance_update_menu_order_roundtrips(auth_client):
+    order = ["/insights", "/games", "/", "/settings"]
+    response = auth_client.put("/api/settings/appearance", json={"menuOrder": order})
+
+    assert response.status_code == 200
+    assert response.json()["menuOrder"] == order
+    assert auth_client.get("/api/settings/appearance").json()["menuOrder"] == order
+
+    # A partial update leaves the saved order alone.
+    response = auth_client.put("/api/settings/appearance", json={"appTitle": "My Library"})
+    assert response.json()["menuOrder"] == order
+
+    # An empty list clears the saved order, back to the default menu order.
+    response = auth_client.put("/api/settings/appearance", json={"menuOrder": []})
+    assert response.json()["menuOrder"] == []
+    assert auth_client.get("/api/settings/appearance").json()["menuOrder"] == []

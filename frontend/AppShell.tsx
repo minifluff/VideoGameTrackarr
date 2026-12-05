@@ -46,6 +46,7 @@ const AppShell = () => {
   const {
     hideDashboardMenu,
     hideGamesMenu,
+    hideToysToLifeMenu,
     hideHardwareMenu,
     hideEventsMenu,
     hideAchievementsMenu,
@@ -76,6 +77,7 @@ const AppShell = () => {
     const isParentPage = getNavDestinations(t, {
       hideDashboardMenu,
       hideGamesMenu,
+      hideToysToLifeMenu,
       hideHardwareMenu,
       hideEventsMenu,
       hideAchievementsMenu,
@@ -94,6 +96,7 @@ const AppShell = () => {
     t,
     hideDashboardMenu,
     hideGamesMenu,
+    hideToysToLifeMenu,
     hideHardwareMenu,
     hideEventsMenu,
     hideAchievementsMenu,

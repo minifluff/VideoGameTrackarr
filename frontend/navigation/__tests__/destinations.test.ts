@@ -31,6 +31,7 @@ describe("getNavDestinations", () => {
   it.each([
     [{ hideDashboardMenu: true }, "/"],
     [{ hideGamesMenu: true }, "/games"],
+    [{ hideToysToLifeMenu: true }, "/toys-to-life"],
     [{ hideEventsMenu: true }, "/events"],
     [{ hideAchievementsMenu: true }, "/achievements"],
     [{ hideInsightsMenu: true }, "/insights"],
@@ -45,12 +46,13 @@ describe("getNavDestinations", () => {
     const filtered = getNavDestinations(t, {
       hideDashboardMenu: true,
       hideGamesMenu: true,
+      hideToysToLifeMenu: true,
       hideHardwareMenu: true,
       hideEventsMenu: true,
       hideAchievementsMenu: true,
       hideInsightsMenu: true,
     }).map((destination) => destination.to);
-    // Toys to Life has no hide-menu appearance setting, so it stays, like Settings.
-    expect(filtered).toEqual(["/toys-to-life", "/settings"]);
+    // Settings itself is never hideable — hiding it would hide the toggles too.
+    expect(filtered).toEqual(["/settings"]);
   });
 });

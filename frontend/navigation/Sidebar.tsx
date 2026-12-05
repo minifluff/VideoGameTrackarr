@@ -12,6 +12,7 @@ import { useHardwareStats } from "../hooks/useHardwareStats";
 import { useShareLink } from "../hooks/useShareLink";
 import { useVersion } from "../hooks/useVersion";
 import { getNavDestinations, type NavDestination } from "./destinations";
+import { orderNavGroups } from "./menuOrder";
 import { isCustomIconDataUrl, resolveIconSrc, useAppearance } from "../theme/AppearanceProvider";
 
 export const SIDEBAR_WIDTH = 240;
@@ -146,7 +147,9 @@ function isInSection(pathname: string, to: string): boolean {
 // Playing, Wishlist, Games list, Unlinked Games and the Settings sub-pages are fork-only
 // and stay reachable). Order inside each group follows the flat destination list, so
 // grouping adds headings without reordering anything.
-const NAV_GROUPS: { labelKey: string; items: string[] }[] = [
+// Exported so Settings → Appearance lists the same top-level destinations for
+// its menu-order editor — one source of truth for what the menu contains.
+export const NAV_GROUPS: { labelKey: string; items: string[] }[] = [
   { labelKey: "nav.groups.library", items: ["/", "/games", "/hardware", "/toys-to-life", "/events"] },
   { labelKey: "nav.groups.stats", items: ["/achievements", "/insights"] },
   { labelKey: "nav.groups.system", items: ["/settings"] },
@@ -168,12 +171,14 @@ const Sidebar = ({ onNavigate }: SidebarProps) => {
     appIcon,
     hideDashboardMenu,
     hideGamesMenu,
+    hideToysToLifeMenu,
     hideHardwareMenu,
     hideEventsMenu,
     hideAchievementsMenu,
     hideInsightsMenu,
     hideDisplayModeMenu,
     hidePublicCollectionMenu,
+    menuOrder,
   } = useAppearance();
   const { data: dashboardStats } = useDashboardStats();
   const { data: hardwareStats } = useHardwareStats();
@@ -182,11 +187,15 @@ const Sidebar = ({ onNavigate }: SidebarProps) => {
   const destinations = getNavDestinations(t, {
     hideDashboardMenu,
     hideGamesMenu,
+    hideToysToLifeMenu,
     hideHardwareMenu,
     hideEventsMenu,
     hideAchievementsMenu,
     hideInsightsMenu,
   });
+  // The user's saved menu order (Settings → Appearance): groups and their
+  // items render by it; with no saved order this is exactly NAV_GROUPS.
+  const orderedGroups = orderNavGroups(NAV_GROUPS, menuOrder);
   const byTo = new Map(destinations.map((destination) => [destination.to, destination]));
   const counts: Record<string, number | undefined> = {
     "/games": dashboardStats?.totalTracked,
@@ -253,7 +262,7 @@ const Sidebar = ({ onNavigate }: SidebarProps) => {
       >
         {/* A group whose every destination is hidden renders nothing — no
             bare heading over an empty section. */}
-        {NAV_GROUPS.filter((group) => group.items.some((to) => byTo.has(to))).map((group) => (
+        {orderedGroups.filter((group) => group.items.some((to) => byTo.has(to))).map((group) => (
           <Box key={group.labelKey}>
             <Typography
               variant="overline"

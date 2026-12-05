@@ -58,6 +58,7 @@ export interface NavDestinationOptions {
   // Settings itself is never hideable — hiding it would hide the toggles too.
   hideDashboardMenu?: boolean;
   hideGamesMenu?: boolean;
+  hideToysToLifeMenu?: boolean;
   hideHardwareMenu?: boolean;
   hideEventsMenu?: boolean;
   hideAchievementsMenu?: boolean;
@@ -164,6 +165,7 @@ export function getNavDestinations(t: TFunction, options?: NavDestinationOptions
   const hidden = new Set<string>();
   if (options?.hideDashboardMenu) hidden.add("/");
   if (options?.hideGamesMenu) hidden.add("/games");
+  if (options?.hideToysToLifeMenu) hidden.add("/toys-to-life");
   if (options?.hideHardwareMenu) hidden.add("/hardware");
   if (options?.hideEventsMenu) hidden.add("/events");
   if (options?.hideAchievementsMenu) hidden.add("/achievements");
