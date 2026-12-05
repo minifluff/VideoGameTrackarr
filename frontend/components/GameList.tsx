@@ -9,7 +9,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTranslation } from "react-i18next";
 import type { GameListFilters, MatchAllFilters } from "../api/games";
-import type { GameCategory, GameSortOption, GameSummary, MediaFormat, PlayStatus, ReleaseStatus } from "../api/types";
+import type { CopyCondition, GameCategory, GameSortOption, GameSummary, MediaFormat, PlayStatus, ReleaseStatus, Whereabouts } from "../api/types";
 import { useCollections, useFranchises } from "../hooks/useCatalogBrowse";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useDeleteGame, useGames } from "../hooks/useGames";
@@ -17,6 +17,7 @@ import { useLibraryPlatforms } from "../hooks/usePlatforms";
 import { useGameModes } from "../hooks/useGameModes";
 import { useGenres } from "../hooks/useGenres";
 import { useStorefronts } from "../hooks/useStorefronts";
+import { useCopyValues } from "../hooks/useLibrary";
 import { toast } from "react-toastify";
 import { useTags } from "../hooks/useTags";
 import { bulkUpdateGameVisibility } from "../api/games";
@@ -110,6 +111,14 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
   const [playStatusExclude, setPlayStatusExclude] = useSessionState(`${sp}.playStatusExclude`, false);
   const [matchAll, setMatchAll] = useSessionState<MatchAllFilters>(`${sp}.matchAll`, {});
   const [steelbookOnly, setSteelbookOnly] = useSessionState(`${sp}.steelbookOnly`, false);
+  const [conditions, setConditions] = useSessionState<CopyCondition[]>(`${sp}.conditions`, []);
+  const [conditionExclude, setConditionExclude] = useSessionState(`${sp}.conditionExclude`, false);
+  const [whereabouts, setWhereabouts] = useSessionState<Whereabouts[]>(`${sp}.whereabouts`, []);
+  const [whereaboutsExclude, setWhereaboutsExclude] = useSessionState(`${sp}.whereaboutsExclude`, false);
+  const [purchasedFrom, setPurchasedFrom] = useSessionState<string[]>(`${sp}.purchasedFrom`, []);
+  const [purchasedFromExclude, setPurchasedFromExclude] = useSessionState(`${sp}.purchasedFromExclude`, false);
+  const [locations, setLocations] = useSessionState<string[]>(`${sp}.locations`, []);
+  const [locationExclude, setLocationExclude] = useSessionState(`${sp}.locationExclude`, false);
   const [sort, setSort] = useSessionState<GameSortOption>(`${sp}.sort`, "name_asc");
   const [searchParams, setSearchParams] = useSearchParams();
   const sortParam = searchParams.get("sort");
@@ -206,6 +215,17 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
     () => Array.from(new Set([...ALL_KNOWN_STOREFRONTS, ...realStorefronts])).sort(),
     [realStorefronts]
   );
+  const { data: copyValues } = useCopyValues();
+  // The values in use on owned copies, plus any already picked (a picked value whose
+  // last copy was edited away must stay removable).
+  const purchasedFromOptions = useMemo(
+    () => Array.from(new Set([...(copyValues?.purchasedFrom ?? []), ...purchasedFrom])).sort(),
+    [copyValues, purchasedFrom]
+  );
+  const locationOptions = useMemo(
+    () => Array.from(new Set([...(copyValues?.locations ?? []), ...locations])).sort(),
+    [copyValues, locations]
+  );
 
   const gameListFilters = useMemo(
     () => ({
@@ -242,6 +262,14 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
       playStatusExclude,
       matchAll,
       steelbookOnly,
+      purchasedFrom: purchasedFrom.length > 0 ? purchasedFrom : undefined,
+      purchasedFromExclude,
+      locations: locations.length > 0 ? locations : undefined,
+      locationExclude,
+      conditions: conditions.length > 0 ? conditions : undefined,
+      conditionExclude,
+      whereabouts: whereabouts.length > 0 ? whereabouts : undefined,
+      whereaboutsExclude,
       sort,
       // forcedFilters last so they override the component's own filter state
       ...forcedFilters,
@@ -280,6 +308,14 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
       playStatusExclude,
       matchAll,
       steelbookOnly,
+      purchasedFrom,
+      purchasedFromExclude,
+      locations,
+      locationExclude,
+      conditions,
+      conditionExclude,
+      whereabouts,
+      whereaboutsExclude,
       sort,
       forcedFilters,
     ]
@@ -423,6 +459,10 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
     gameTypes.length > 0 ||
     formats.length > 0 ||
     storefronts.length > 0 ||
+    conditions.length > 0 ||
+    whereabouts.length > 0 ||
+    purchasedFrom.length > 0 ||
+    locations.length > 0 ||
     steelbookOnly;
 
   const renderGameCard = useCallback(
@@ -476,6 +516,14 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
     setPlayStatusExclude(false);
     setMatchAll({});
     setSteelbookOnly(false);
+    setConditions([]);
+    setConditionExclude(false);
+    setWhereabouts([]);
+    setWhereaboutsExclude(false);
+    setPurchasedFrom([]);
+    setPurchasedFromExclude(false);
+    setLocations([]);
+    setLocationExclude(false);
   };
 
   return (
@@ -625,6 +673,24 @@ const GameList = ({ sessionPrefix = "games", forcedFilters, initialOwnershipStat
             onStorefrontExcludeChange={setStorefrontExclude}
             steelbookOnly={steelbookOnly}
             onSteelbookOnlyChange={setSteelbookOnly}
+            conditions={conditions}
+            onConditionsChange={setConditions}
+            conditionExclude={conditionExclude}
+            onConditionExcludeChange={setConditionExclude}
+            whereabouts={whereabouts}
+            onWhereaboutsChange={setWhereabouts}
+            whereaboutsExclude={whereaboutsExclude}
+            onWhereaboutsExcludeChange={setWhereaboutsExclude}
+            purchasedFromOptions={purchasedFromOptions}
+            purchasedFrom={purchasedFrom}
+            onPurchasedFromChange={setPurchasedFrom}
+            purchasedFromExclude={purchasedFromExclude}
+            onPurchasedFromExcludeChange={setPurchasedFromExclude}
+            locationOptions={locationOptions}
+            locations={locations}
+            onLocationsChange={setLocations}
+            locationExclude={locationExclude}
+            onLocationExcludeChange={setLocationExclude}
             sort={sort}
             onSortChange={setSort}
             cardSize={cardSize}

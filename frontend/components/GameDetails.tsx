@@ -12,6 +12,7 @@ import { useCreateNote, useDeleteNote, useNotes, useUpdateNote } from "../hooks/
 import { usePlatforms } from "../hooks/usePlatforms";
 import { useRegions } from "../hooks/useRegions";
 import { useAttachTag, useDetachTag } from "../hooks/useTags";
+import { useToysToLifeGameSection, useToysToLifeWorksWith } from "../hooks/useToysToLife";
 import { useAppearance } from "../theme/AppearanceProvider";
 import { gameIdentifier } from "../utils/identifiers";
 import GameAboutSection from "./GameAboutSection";
@@ -26,6 +27,8 @@ import NotesSection from "./NotesSection";
 import NotFoundPage from "./NotFoundPage";
 import PlayersSection from "./PlayersSection";
 import TagsSection from "./TagsSection";
+import ToysToLifeSection from "./ToysToLifeSection";
+import ToysToLifeWorksWithSection from "./ToysToLifeWorksWithSection";
 
 // Total fixed chrome stacked above the scrollable content: AppShell.tsx's AppBar (56px
 // compact / 64px at sm+) plus Breadcrumbs.tsx's separately-fixed bar (its own 40px,
@@ -48,6 +51,8 @@ const GameDetails = () => {
   const { data: game, isError } = useGame(identifier);
   const gameId = game?.id ?? NaN;
   const { data: addons } = useAddons(gameId);
+  const { data: toysToLife } = useToysToLifeGameSection(gameId);
+  const { data: toysToLifeWorksWith } = useToysToLifeWorksWith(gameId);
   const { data: libraryItems } = useLibraryItems(gameId);
   const { data: platforms } = usePlatforms();
   const { data: regions } = useRegions();
@@ -191,6 +196,16 @@ const GameDetails = () => {
               <GameAddonsSection addons={addons} onAddonClick={handleAddonClick} />
             </Card>
           ) : null}
+          {!hasParentGame && toysToLife ? (
+            <Card id="toys-to-life" sx={sectionCardSx}>
+              <ToysToLifeSection section={toysToLife} />
+            </Card>
+          ) : null}
+          {(toysToLifeWorksWith ?? []).map((section) => (
+            <Card key={section.line} id={`toys-to-life-${section.line}`} sx={sectionCardSx}>
+              <ToysToLifeWorksWithSection section={section} />
+            </Card>
+          ))}
           {!hideGameDetailsProgress && !hasParentGame && !isAutoDiscovered ? (
             <Card id="progress" sx={sectionCardSx}>
               <GameProgressSection

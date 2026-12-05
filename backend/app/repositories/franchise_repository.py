@@ -2,7 +2,15 @@ from sqlalchemy import case, delete, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.models.catalog import Franchise, Game, GameCategory, GameFranchise
-from app.models.library import LibraryItem, LibraryStatus, MediaFormat, PlayStatus
+from app.models.library import (
+    CopyCondition,
+    LibraryItem,
+    MediaFormat,
+    PlayStatus,
+    Whereabouts,
+    in_collection,
+)
+from app.repositories import toys_to_life_repository
 from app.repositories.game_repository import (
     GameSortOption,
     GameWithStatus,
@@ -59,7 +67,7 @@ def list_franchises_with_counts(db: Session) -> list[tuple[Franchise, int, int]]
     Show Hidden is checked."""
     owned_member_id = case(
         (
-            exists().where(LibraryItem.game_id == Game.id, LibraryItem.status == LibraryStatus.OWNED),
+            _owned_exists(Game.id),
             GameFranchise.game_id,
         ),
     )
@@ -67,7 +75,7 @@ def list_franchises_with_counts(db: Session) -> list[tuple[Franchise, int, int]]
         (
             exists().where(
                 LibraryItem.game_id == Game.id,
-                LibraryItem.status == LibraryStatus.OWNED,
+                in_collection(LibraryItem),
                 Game.hide_from_public.is_(True),
             ),
             GameFranchise.game_id,
@@ -151,6 +159,18 @@ def list_addons_for_franchise(
     play_status_exclude: bool = False,
     play_status_match_all: bool = False,
     steelbook_only: bool = False,
+    purchased_from: list[str] | None = None,
+    purchased_from_exclude: bool = False,
+    purchased_from_match_all: bool = False,
+    locations: list[str] | None = None,
+    location_exclude: bool = False,
+    location_match_all: bool = False,
+    conditions: list[CopyCondition] | None = None,
+    condition_exclude: bool = False,
+    condition_match_all: bool = False,
+    whereabouts: list[Whereabouts] | None = None,
+    whereabouts_exclude: bool = False,
+    whereabouts_match_all: bool = False,
     unlinked_only: bool = False,
     hide_with_cover_art: bool = False,
     platform_scopes: list[str] | None = None,
@@ -186,7 +206,8 @@ def list_addons_for_franchise(
             _play_status_subquery(Game.id),
             _rating_subquery(Game.id),
         )
-        .where(Game.parent_game_id.in_(parent_ids))
+        # Toys-to-Life packs are toys with their own pages, not add-ons (see is_toy_pack).
+        .where(Game.parent_game_id.in_(parent_ids), ~toys_to_life_repository.is_toy_pack(Game.igdb_id))
     )
     stmt = _apply_optional_game_filters(
         stmt,
@@ -221,6 +242,18 @@ def list_addons_for_franchise(
         play_status_exclude=play_status_exclude,
         play_status_match_all=play_status_match_all,
         steelbook_only=steelbook_only,
+        purchased_from=purchased_from,
+        purchased_from_exclude=purchased_from_exclude,
+        purchased_from_match_all=purchased_from_match_all,
+        locations=locations,
+        location_exclude=location_exclude,
+        location_match_all=location_match_all,
+        conditions=conditions,
+        condition_exclude=condition_exclude,
+        condition_match_all=condition_match_all,
+        whereabouts=whereabouts,
+        whereabouts_exclude=whereabouts_exclude,
+        whereabouts_match_all=whereabouts_match_all,
         unlinked_only=unlinked_only,
         hide_with_cover_art=hide_with_cover_art,
         platform_scopes=platform_scopes,

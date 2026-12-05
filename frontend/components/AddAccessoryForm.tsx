@@ -30,6 +30,7 @@ import { CONDITION_LABELS, EXTRA_CUSTOM_ACCESSORY_TYPES, RATING_BOARD_LABELS } f
 import { hardwareIdentifier } from "../utils/identifiers";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import AccessoryPredefinedFields, { type AccessoryPredefinedValues } from "./AccessoryPredefinedFields";
+import WhereaboutsFields, { EMPTY_WHEREABOUTS, whereaboutsInput, type WhereaboutsValue } from "./WhereaboutsFields";
 import AutocompleteSelect from "./AutocompleteSelect";
 import FreeSoloLookupField from "./FreeSoloLookupField";
 
@@ -104,6 +105,7 @@ const AddAccessoryForm = () => {
   const [price, setPrice] = useState("");
   const [status, setStatus] = useState<LibraryStatus>("owned");
   const [condition, setCondition] = useState<HardwareCondition | null>(null);
+  const [whereaboutsValue, setWhereaboutsValue] = useState<WhereaboutsValue>(EMPTY_WHEREABOUTS);
   const [notes, setNotes] = useState("");
   const [linkedDeviceIds, setLinkedDeviceIds] = useState<number[]>([]);
   const [linkedAccessoryIds, setLinkedAccessoryIds] = useState<number[]>([]);
@@ -173,6 +175,7 @@ const AddAccessoryForm = () => {
         ownership: {
           status,
           condition,
+          ...(status === "owned" ? whereaboutsInput(whereaboutsValue) : {}),
           serialNumber: serialNumber.trim() || null,
           purchasePrice: price.trim() ? Number(price) : null,
           notes: notes.trim() || null,
@@ -455,6 +458,14 @@ const AddAccessoryForm = () => {
         ) : (
           <Grid size={{ xs: 12, sm: 6 }} />
         )}
+        {status === "owned" ? (
+          <Grid size={12}>
+            <WhereaboutsFields
+              value={whereaboutsValue}
+              onChange={(patch) => setWhereaboutsValue((current) => ({ ...current, ...patch }))}
+            />
+          </Grid>
+        ) : null}
         <Grid size={12}>
           <TextField
             label={t("hardware.accessoryForm.notesLabel")}

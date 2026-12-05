@@ -31,6 +31,10 @@ export const FILTER_FIELD_KEYS = [
   "collections",
   "franchises",
   "steelbookOnly",
+  "condition",
+  "whereabouts",
+  "purchasedFrom",
+  "location",
 ] as const;
 
 export type FilterFieldKey = (typeof FILTER_FIELD_KEYS)[number];

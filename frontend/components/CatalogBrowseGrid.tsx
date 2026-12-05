@@ -11,12 +11,14 @@ import { useTranslation } from "react-i18next";
 import type { MatchAllFilters } from "../api/games";
 import type {
   CatalogResyncKind,
+  CopyCondition,
   GameCategory,
   GameSortOption,
   GameSummary,
   MediaFormat,
   PlayStatus,
   ReleaseStatus,
+  Whereabouts,
 } from "../api/types";
 import { useCollectionAddons, useCollections, useFranchiseAddons, useFranchises, usePlatformAddons } from "../hooks/useCatalogBrowse";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
@@ -25,6 +27,7 @@ import { useLibraryPlatforms } from "../hooks/usePlatforms";
 import { useGameModes } from "../hooks/useGameModes";
 import { useGenres } from "../hooks/useGenres";
 import { useStorefronts } from "../hooks/useStorefronts";
+import { useCopyValues } from "../hooks/useLibrary";
 import { useTags } from "../hooks/useTags";
 import { gameIdentifier } from "../utils/identifiers";
 import type { PlatformScope } from "../utils/platformScope";
@@ -142,6 +145,14 @@ const CatalogBrowseGrid = ({
   const [playStatusExclude, setPlayStatusExclude] = useSessionState(`${stateKey}.playStatusExclude`, false);
   const [matchAll, setMatchAll] = useSessionState<MatchAllFilters>(`${stateKey}.matchAll`, {});
   const [steelbookOnly, setSteelbookOnly] = useSessionState(`${stateKey}.steelbookOnly`, false);
+  const [conditions, setConditions] = useSessionState<CopyCondition[]>(`${stateKey}.conditions`, []);
+  const [conditionExclude, setConditionExclude] = useSessionState(`${stateKey}.conditionExclude`, false);
+  const [whereabouts, setWhereabouts] = useSessionState<Whereabouts[]>(`${stateKey}.whereabouts`, []);
+  const [whereaboutsExclude, setWhereaboutsExclude] = useSessionState(`${stateKey}.whereaboutsExclude`, false);
+  const [purchasedFrom, setPurchasedFrom] = useSessionState<string[]>(`${stateKey}.purchasedFrom`, []);
+  const [purchasedFromExclude, setPurchasedFromExclude] = useSessionState(`${stateKey}.purchasedFromExclude`, false);
+  const [locations, setLocations] = useSessionState<string[]>(`${stateKey}.locations`, []);
+  const [locationExclude, setLocationExclude] = useSessionState(`${stateKey}.locationExclude`, false);
   const [sort, setSort] = useSessionState<GameSortOption>(`${stateKey}.sort`, "name_asc");
   // Per-page card size (Options menu) — seeded from the global appearance size.
   const { cardSize: globalCardSize } = useAppearance();
@@ -203,6 +214,17 @@ const CatalogBrowseGrid = ({
     () => Array.from(new Set([...ALL_KNOWN_STOREFRONTS, ...realStorefronts])).sort(),
     [realStorefronts]
   );
+  const { data: copyValues } = useCopyValues();
+  // The values in use on owned copies, plus any already picked (a picked value whose
+  // last copy was edited away must stay removable).
+  const purchasedFromOptions = useMemo(
+    () => Array.from(new Set([...(copyValues?.purchasedFrom ?? []), ...purchasedFrom])).sort(),
+    [copyValues, purchasedFrom]
+  );
+  const locationOptions = useMemo(
+    () => Array.from(new Set([...(copyValues?.locations ?? []), ...locations])).sort(),
+    [copyValues, locations]
+  );
 
   const effectivePlatformIds = useMemo(
     () => (lockedPlatformId !== undefined ? [lockedPlatformId] : platformIds),
@@ -243,6 +265,14 @@ const CatalogBrowseGrid = ({
       playStatusExclude,
       matchAll,
       steelbookOnly,
+      purchasedFrom: purchasedFrom.length > 0 ? purchasedFrom : undefined,
+      purchasedFromExclude,
+      locations: locations.length > 0 ? locations : undefined,
+      locationExclude,
+      conditions: conditions.length > 0 ? conditions : undefined,
+      conditionExclude,
+      whereabouts: whereabouts.length > 0 ? whereabouts : undefined,
+      whereaboutsExclude,
       sort,
     }),
     [
@@ -279,6 +309,14 @@ const CatalogBrowseGrid = ({
       playStatusExclude,
       matchAll,
       steelbookOnly,
+      purchasedFrom,
+      purchasedFromExclude,
+      locations,
+      locationExclude,
+      conditions,
+      conditionExclude,
+      whereabouts,
+      whereaboutsExclude,
       sort,
     ]
   );
@@ -461,6 +499,24 @@ const CatalogBrowseGrid = ({
             onStorefrontExcludeChange={setStorefrontExclude}
             steelbookOnly={steelbookOnly}
             onSteelbookOnlyChange={setSteelbookOnly}
+            conditions={conditions}
+            onConditionsChange={setConditions}
+            conditionExclude={conditionExclude}
+            onConditionExcludeChange={setConditionExclude}
+            whereabouts={whereabouts}
+            onWhereaboutsChange={setWhereabouts}
+            whereaboutsExclude={whereaboutsExclude}
+            onWhereaboutsExcludeChange={setWhereaboutsExclude}
+            purchasedFromOptions={purchasedFromOptions}
+            purchasedFrom={purchasedFrom}
+            onPurchasedFromChange={setPurchasedFrom}
+            purchasedFromExclude={purchasedFromExclude}
+            onPurchasedFromExcludeChange={setPurchasedFromExclude}
+            locationOptions={locationOptions}
+            locations={locations}
+            onLocationsChange={setLocations}
+            locationExclude={locationExclude}
+            onLocationExcludeChange={setLocationExclude}
             sort={sort}
             onSortChange={setSort}
             cardSize={cardSize}

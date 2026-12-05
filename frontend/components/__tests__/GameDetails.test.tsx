@@ -38,6 +38,10 @@ vi.mock("../../hooks/useTags", () => ({
   useAttachTag: () => ({ mutateAsync: vi.fn() }),
   useDetachTag: () => ({ mutateAsync: vi.fn() }),
 }));
+vi.mock("../../hooks/useToysToLife", () => ({
+  useToysToLifeGameSection: () => ({ data: undefined }),
+  useToysToLifeWorksWith: () => ({ data: undefined }),
+}));
 vi.mock("../../hooks/useNotes", () => ({
   useNotes: () => ({ data: [] }),
   useCreateNote: () => ({ mutateAsync: vi.fn(), isPending: false }),

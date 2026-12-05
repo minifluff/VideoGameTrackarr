@@ -45,7 +45,15 @@ const ownedItem = {
   format: "physical",
   digitalStorefront: null,
   edition: "Standard",
-  steelbook: false,
+  caseType: "standard",
+  condition: null,
+  purchasedFrom: null,
+  productCode: null,
+  location: null,
+  whereabouts: "in_collection",
+  whereaboutsTo: null,
+  whereaboutsDate: null,
+  soldPrice: null,
   roms: [],
   isOnSale: false,
 } as unknown as LibraryItem;
@@ -58,7 +66,15 @@ const wishlistedItem = {
   format: "digital",
   digitalStorefront: "Steam",
   edition: null,
-  steelbook: false,
+  caseType: "standard",
+  condition: null,
+  purchasedFrom: null,
+  productCode: null,
+  location: null,
+  whereabouts: "in_collection",
+  whereaboutsTo: null,
+  whereaboutsDate: null,
+  soldPrice: null,
   roms: [],
   isOnSale: true,
   salePriceAmount: 10,
@@ -75,7 +91,15 @@ const gogItem = {
   format: "digital",
   digitalStorefront: "GOG",
   edition: null,
-  steelbook: false,
+  caseType: "standard",
+  condition: null,
+  purchasedFrom: null,
+  productCode: null,
+  location: null,
+  whereabouts: "in_collection",
+  whereaboutsTo: null,
+  whereaboutsDate: null,
+  soldPrice: null,
   roms: [],
   isOnSale: false,
 } as unknown as LibraryItem;
@@ -88,7 +112,15 @@ const drmFreeItem = {
   format: "digital",
   digitalStorefront: "DRM-Free",
   edition: null,
-  steelbook: false,
+  caseType: "standard",
+  condition: null,
+  purchasedFrom: null,
+  productCode: null,
+  location: null,
+  whereabouts: "in_collection",
+  whereaboutsTo: null,
+  whereaboutsDate: null,
+  soldPrice: null,
   roms: [],
   isOnSale: false,
 } as unknown as LibraryItem;
@@ -101,7 +133,15 @@ const abandonwareItem = {
   format: "abandonware",
   digitalStorefront: null,
   edition: null,
-  steelbook: false,
+  caseType: "standard",
+  condition: null,
+  purchasedFrom: null,
+  productCode: null,
+  location: null,
+  whereabouts: "in_collection",
+  whereaboutsTo: null,
+  whereaboutsDate: null,
+  soldPrice: null,
   roms: [],
   isOnSale: false,
 } as unknown as LibraryItem;
@@ -114,7 +154,15 @@ const steamItem = {
   format: "digital",
   digitalStorefront: "Steam",
   edition: null,
-  steelbook: false,
+  caseType: "standard",
+  condition: null,
+  purchasedFrom: null,
+  productCode: null,
+  location: null,
+  whereabouts: "in_collection",
+  whereaboutsTo: null,
+  whereaboutsDate: null,
+  soldPrice: null,
   roms: [],
   isOnSale: false,
 } as unknown as LibraryItem;
@@ -525,5 +573,93 @@ describe("GameLibrarySection", () => {
     expect(screen.getByText("Add game to your collection")).toBeInTheDocument();
     expect(screen.queryByText("GOG Installers")).not.toBeInTheDocument();
     expect(screen.queryByText("Installers")).not.toBeInTheDocument();
+  });
+
+  it("shows a physical copy's case and condition on its format line", () => {
+    renderSection(
+      <GameLibrarySection
+        {...baseProps}
+        libraryItems={[{ ...ownedItem, caseType: "steelbook", condition: "like_new" } as LibraryItem]}
+      />
+    );
+
+    expect(screen.getByText("Physical · Steelbook · Like New")).toBeInTheDocument();
+  });
+
+  it("shows a standard case with a separate Steelbook as + Steelbook", () => {
+    renderSection(
+      <GameLibrarySection {...baseProps} libraryItems={[{ ...ownedItem, caseType: "standard_and_steelbook" } as LibraryItem]} />
+    );
+
+    expect(screen.getByText("Physical · + Steelbook")).toBeInTheDocument();
+  });
+
+  it("never shows case or condition for a digital copy", () => {
+    renderSection(
+      <GameLibrarySection
+        {...baseProps}
+        libraryItems={[{ ...gogItem, caseType: "steelbook", condition: "sealed" } as LibraryItem]}
+      />
+    );
+
+    const rowEl = screen.getByRole("button", { name: "PC" });
+    expect(rowEl).not.toHaveTextContent("Steelbook");
+    expect(rowEl).not.toHaveTextContent("Sealed");
+  });
+
+  it("shows a copy's purchased from, product code and location on one line, only what's set", () => {
+    renderSection(
+      <GameLibrarySection
+        {...baseProps}
+        libraryItems={[
+          { ...ownedItem, purchasedFrom: "Humble Bundle", productCode: "BLES-01234", location: "Shelf B" } as LibraryItem,
+          { ...gogItem, id: 6, location: "Box 3" } as LibraryItem,
+        ]}
+      />
+    );
+
+    const details = screen.getAllByTestId("copy-details");
+    expect(details[0]).toHaveTextContent("Humble Bundle · BLES-01234 · Shelf B");
+    expect(within(details[0]).getByLabelText("Product code: BLES-01234")).toBeInTheDocument();
+    expect(details[1]).toHaveTextContent(/^Box 3$/);
+  });
+
+  it("shows no details line for a copy without any", () => {
+    renderSection(<GameLibrarySection {...baseProps} libraryItems={[ownedItem]} />);
+
+    expect(screen.queryByTestId("copy-details")).not.toBeInTheDocument();
+  });
+
+  it("puts sold copies under No longer in collection, with their whereabouts", () => {
+    renderSection(
+      <GameLibrarySection
+        {...baseProps}
+        libraryItems={[
+          { ...ownedItem, whereabouts: "sold", whereaboutsTo: "CEX", whereaboutsDate: "2026-12-03", soldPrice: 12 } as LibraryItem,
+          gogItem,
+        ]}
+      />
+    );
+
+    const gone = screen.getByTestId("gone-copies");
+    expect(screen.getByText("No longer in collection")).toBeInTheDocument();
+    const sold = within(gone).getByRole("button", { name: "PlayStation 5" });
+    expect(within(sold).getByTestId("copy-whereabouts")).toHaveTextContent(/^Sold to CEX · .*2026 · .*12/);
+    expect(within(sold).getByText("Sold")).toBeInTheDocument();
+    expect(within(gone).queryByRole("button", { name: "PC" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a loaned copy with the rest and says who has it", () => {
+    renderSection(
+      <GameLibrarySection
+        {...baseProps}
+        libraryItems={[{ ...ownedItem, whereabouts: "loaned", whereaboutsTo: "Sam" } as LibraryItem]}
+      />
+    );
+
+    expect(screen.queryByTestId("gone-copies")).not.toBeInTheDocument();
+    const rowEl = screen.getByRole("button", { name: "PlayStation 5" });
+    expect(within(rowEl).getByTestId("copy-whereabouts")).toHaveTextContent(/^Loaned to Sam$/);
+    expect(within(rowEl).getByText("Loaned")).toBeInTheDocument();
   });
 });

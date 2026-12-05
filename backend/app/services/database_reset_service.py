@@ -3,7 +3,7 @@ attached data) and clears the sync-tool caches so Playnite/Steam/GOG/Epic/CSV ca
 reimport from scratch. User account, settings, and connection configs are left
 untouched."""
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.models.catalog import (
@@ -37,6 +37,7 @@ from app.models.nintendo import NintendoPriceCache
 from app.models.platprices import PlatPricesCache
 from app.models.playnite import PlayniteLibraryEntry
 from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
+from app.models.toys_to_life import ToysToLifeCopy, ToysToLifeItem, ToysToLifeNote, ToysToLifeTag
 from app.repositories import game_repository
 from app.services import gog_download_service, guide_service, rom_service, upload_service
 
@@ -95,6 +96,13 @@ def reset_database(db: Session) -> dict[str, int]:
         db.execute(delete(ReleaseDate).where(ReleaseDate.game_id.in_(game_ids)))
         db.execute(delete(GameAlternativeName).where(GameAlternativeName.game_id.in_(game_ids)))
         db.execute(delete(Game).where(Game.id.in_(game_ids)))
+
+    # Toys-to-Life state goes too — the packs themselves are seeded reference data and
+    # stay, but every copy, note, tag link and rating on them is yours and is wiped.
+    db.execute(delete(ToysToLifeCopy))
+    db.execute(delete(ToysToLifeNote))
+    db.execute(delete(ToysToLifeTag))
+    db.execute(update(ToysToLifeItem).values(user_rating=None))
 
     # Reset the sync tools: clear their scan/match caches so a fresh import works.
     # Dismissed duplicate groups go too — a full reset means previously-dismissed

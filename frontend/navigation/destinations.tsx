@@ -24,7 +24,11 @@ import LinkIcon from "@mui/icons-material/Link";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
 import SyncIcon from "@mui/icons-material/Sync";
+import ToysIcon from "@mui/icons-material/ToysOutlined";
 import VisibilityIcon from "@mui/icons-material/Visibility";
+import AmiiboIcon from "../icons/AmiiboIcon";
+import DisneyInfinityIcon from "../icons/DisneyInfinityIcon";
+import LegoDimensionsIcon from "../icons/LegoDimensionsIcon";
 
 export interface NavSubDestination {
   to: string;
@@ -76,6 +80,16 @@ export function getNavDestinations(t: TFunction, options?: NavDestinationOptions
         { to: "/games/collections", label: t("nav.collections"), icon: <CollectionsIcon /> },
         { to: "/games/series", label: t("nav.series"), icon: <AccountTreeIcon /> },
         { to: "/games/platforms", label: t("nav.platforms"), icon: <SportsEsportsIcon /> },
+      ],
+    },
+    {
+      to: "/toys-to-life",
+      label: t("nav.toysToLife"),
+      icon: <ToysIcon />,
+      subItems: [
+        { to: "/toys-to-life/lego-dimensions", label: t("nav.legoDimensions"), icon: <LegoDimensionsIcon /> },
+        { to: "/toys-to-life/disney-infinity", label: t("nav.disneyInfinity"), icon: <DisneyInfinityIcon /> },
+        { to: "/toys-to-life/amiibo", label: t("nav.amiibo"), icon: <AmiiboIcon /> },
       ],
     },
     {

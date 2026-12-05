@@ -5,7 +5,7 @@ from fastapi import Query
 from pydantic import StringConstraints
 
 from app.models.catalog import GameCategory
-from app.models.library import MediaFormat, PlayStatus
+from app.models.library import CopyCondition, MediaFormat, PlayStatus, Whereabouts
 from app.repositories.game_repository import GameSortOption, ReleaseStatus
 
 # "<platform id>" or "<platform id>:<format>:<storefront>" — checked per value, so a malformed
@@ -58,6 +58,20 @@ class GameFilterParams:
     # A plain boolean, unlike every filter above — a copy either is or isn't a Steelbook, so
     # there's no multi-value list and no "Exclude" toggle worth offering for a single flag.
     steelbook_only: bool = Query(default=False, alias="steelbookOnly")
+    purchased_from: list[str] | None = Query(default=None, alias="purchasedFrom")
+    purchased_from_exclude: bool = Query(default=False, alias="purchasedFromExclude")
+    purchased_from_match_all: bool = Query(default=False, alias="purchasedFromMatchAll")
+    locations: list[str] | None = Query(default=None, alias="location")
+    location_exclude: bool = Query(default=False, alias="locationExclude")
+    location_match_all: bool = Query(default=False, alias="locationMatchAll")
+    # A physical copy's condition. Copies with no condition set never match.
+    conditions: list[CopyCondition] | None = Query(default=None, alias="condition")
+    condition_exclude: bool = Query(default=False, alias="conditionExclude")
+    condition_match_all: bool = Query(default=False, alias="conditionMatchAll")
+    # An owned copy's whereabouts. Wishlist copies never match.
+    whereabouts: list[Whereabouts] | None = Query(default=None, alias="whereabouts")
+    whereabouts_exclude: bool = Query(default=False, alias="whereaboutsExclude")
+    whereabouts_match_all: bool = Query(default=False, alias="whereaboutsMatchAll")
     unlinked_only: bool = Query(default=False, alias="unlinkedOnly")
     hide_with_cover_art: bool = Query(default=False, alias="hideWithCoverArt")
     release_statuses: list[ReleaseStatus] | None = Query(default=None, alias="releaseStatus")

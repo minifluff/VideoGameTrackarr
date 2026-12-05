@@ -8,7 +8,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.catalog import Game, GameGenre, Genre, Platform
 from app.models.hardware import Accessory, Device, HardwareReferenceEntry
-from app.models.library import GameProgress, LibraryItem, LibraryStatus, MediaFormat, PlayStatus
+from app.models.library import GameProgress, LibraryItem, LibraryStatus, MediaFormat, PlayStatus, in_collection
 from app.repositories.accessory_repository import _STATUS_COLUMNS as _ACCESSORY_STATUS_COLUMNS
 from app.repositories.accessory_repository import AccessoryWithStatus
 from app.repositories.accessory_repository import _owned_exists as _accessory_owned_exists
@@ -90,7 +90,7 @@ class DashboardStatsData:
 def get_stats(db: Session) -> DashboardStatsData:
     total_owned = (
         db.scalar(
-            select(func.count(func.distinct(LibraryItem.game_id))).where(LibraryItem.status == LibraryStatus.OWNED)
+            select(func.count(func.distinct(LibraryItem.game_id))).where(in_collection(LibraryItem))
         )
         or 0
     )

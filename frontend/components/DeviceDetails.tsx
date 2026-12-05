@@ -31,6 +31,7 @@ import {
 import { useAttachDeviceTag, useDetachDeviceTag } from "../hooks/useTags";
 import { useCurrency } from "../theme/CurrencyProvider";
 import { formatCurrency } from "../utils/currency";
+import { useWhereaboutsLine } from "../hooks/useWhereaboutsLine";
 import { useUserDeviceList } from "../hooks/useUserDevice";
 import { CONDITION_LABELS, RATING_BOARD_LABELS } from "../utils/hardwareLabels";
 import { hardwareIdentifier } from "../utils/identifiers";
@@ -55,6 +56,7 @@ const DeviceDetails = () => {
   const detachTag = useDetachDeviceTag(deviceId);
 
   const { data: deviceNotes } = useDeviceNotes(deviceId);
+  const whereaboutsLine = useWhereaboutsLine();
   const createNote = useCreateDeviceNote(deviceId);
   const updateNote = useUpdateDeviceNote(deviceId);
   const deleteNote = useDeleteDeviceNote(deviceId);
@@ -204,6 +206,9 @@ const DeviceDetails = () => {
                     label={t("hardware.detailsShared.conditionLabel")}
                     value={primaryOwnership.condition ? CONDITION_LABELS[primaryOwnership.condition] : null}
                   />
+                  {primaryOwnership.status === "owned" && primaryOwnership.whereabouts !== "in_collection" ? (
+                    <FieldRow label={t("dialogs.whereabouts.label")} value={whereaboutsLine(primaryOwnership)} />
+                  ) : null}
                 </Stack>
               ) : (
                 <Typography color="text.secondary">{t("hardware.detailsShared.inventoryNotTracked")}</Typography>

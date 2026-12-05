@@ -24,6 +24,10 @@ const labels = {
   collections: "Collections",
   franchises: "Series",
   steelbookOnly: "Steelbooks only",
+  condition: "Condition",
+  whereabouts: "Whereabouts",
+  purchasedFrom: "Purchased from",
+  location: "Location",
 } as const;
 
 describe("CustomizeFiltersDialog", () => {

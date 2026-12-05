@@ -1,7 +1,7 @@
 from app.models.catalog import Game, GameCategory, Platform
 from app.models.hardware import AccessoryDeviceLink, HardwareReferenceEntry, UserAccessory, UserDevice
 from app.models.itad import ItadPriceCache
-from app.models.library import GameProgress, LibraryItem, LibraryStatus, MediaFormat, PlayStatus
+from app.models.library import CaseType, GameProgress, LibraryItem, LibraryStatus, MediaFormat, PlayStatus
 from app.models.nintendo import NintendoPriceCache
 from app.models.platprices import PlatPricesCache
 
@@ -293,7 +293,7 @@ def test_missing_addons_filters_by_steelbook_only(auth_client, db_session, seed_
             platform_id=seed_platform.id,
             status=LibraryStatus.OWNED,
             format=MediaFormat.PHYSICAL,
-            steelbook=True,
+            case_type=CaseType.STEELBOOK,
         )
     )
     db_session.add(
@@ -302,7 +302,7 @@ def test_missing_addons_filters_by_steelbook_only(auth_client, db_session, seed_
             platform_id=seed_platform.id,
             status=LibraryStatus.OWNED,
             format=MediaFormat.PHYSICAL,
-            steelbook=False,
+            case_type=CaseType.STANDARD,
         )
     )
     db_session.commit()

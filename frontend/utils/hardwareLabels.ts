@@ -1,12 +1,16 @@
 import type { HardwareCondition, RatingBoard } from "../api/types";
 
+// The one condition scale shared with game copies (utils/conditions.ts has the same order
+// as label keys; these hardcoded English labels are this file's existing convention).
 export const CONDITION_LABELS: Record<HardwareCondition, string> = {
   sealed: "Sealed",
-  new: "New",
+  mint: "Mint",
   like_new: "Like new",
+  very_good: "Very good",
   good: "Good",
   fair: "Fair",
   poor: "Poor",
+  damaged: "Damaged",
 };
 
 export const RATING_BOARD_LABELS: Record<RatingBoard, string> = {

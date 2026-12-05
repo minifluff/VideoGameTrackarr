@@ -22,6 +22,7 @@ import FormLabel from "@mui/material/FormLabel";
 import FormHelperText from "@mui/material/FormHelperText";
 import InputAdornment from "@mui/material/InputAdornment";
 import LinearProgress from "@mui/material/LinearProgress";
+import MenuItem from "@mui/material/MenuItem";
 import Radio from "@mui/material/Radio";
 import RadioGroup from "@mui/material/RadioGroup";
 import Stack from "@mui/material/Stack";
@@ -34,6 +35,8 @@ import { toast } from "react-toastify";
 import { resolveAssetUrl } from "../api/client";
 import { createRomDownloadLink } from "../api/library";
 import type {
+  CaseType,
+  CopyCondition,
   GameCategory,
   LibraryStatus,
   MediaFormat,
@@ -42,7 +45,9 @@ import type {
   RegionResponse,
   RomFileSummary,
 } from "../api/types";
-import { useEmulationConfig } from "../hooks/useLibrary";
+import { useCopyValues, useEmulationConfig } from "../hooks/useLibrary";
+import { CONDITIONS, conditionLabelKey } from "../utils/conditions";
+import WhereaboutsFields, { whereaboutsInput, whereaboutsValueOf } from "./WhereaboutsFields";
 import { useCurrency } from "../theme/CurrencyProvider";
 import GogInstallersSection from "./GogInstallersSection";
 import { getCurrencySymbol } from "../utils/currency";
@@ -64,13 +69,44 @@ const formSchema = z.object({
   price: z.number().optional(),
   targetPrice: z.number().optional(),
   trackForSales: z.boolean().optional(),
-  steelbook: z.boolean().optional(),
+  caseType: z.enum(["standard", "steelbook", "standard_and_steelbook"]).optional(),
+  condition: z
+    .enum(["sealed", "mint", "like_new", "very_good", "good", "fair", "poor", "damaged"])
+    .optional(),
+  purchasedFrom: z.string().max(100).optional(),
+  productCode: z.string().max(64).optional(),
+  location: z.string().max(255).optional(),
+  // Owned copies only in the form: where the copy is (WhereaboutsFields).
+  whereabouts: z.enum(["in_collection", "loaned", "sold", "traded", "lost"]).optional(),
+  whereaboutsTo: z.string().max(255).nullable().optional(),
+  whereaboutsDate: z.string().nullable().optional(),
+  soldPrice: z.number().min(0).nullable().optional(),
   notes: z.string().optional(),
   // Date-only "YYYY-MM-DD" string from the date input; null clears it.
   acquiredAt: z.string().nullable().optional(),
 });
 
 export type LibraryItemFormValues = z.infer<typeof formSchema>;
+
+// Which case a physical copy came in; Standard case is the default, so there's no None.
+const CASE_TYPE_OPTIONS: { value: CaseType; labelKey: string }[] = [
+  { value: "standard", labelKey: "games.library.caseType.standard" },
+  { value: "steelbook", labelKey: "games.library.caseType.steelbook" },
+  { value: "standard_and_steelbook", labelKey: "games.library.caseType.standard_and_steelbook" },
+];
+
+// A physical copy's condition, best first (the scale shared with hardware); optional, with a
+// None entry first like Contents.
+const CONDITION_OPTIONS = CONDITIONS.map((value) => ({ value, labelKey: conditionLabelKey(value) }));
+
+// The copy's own free-text details, owned copies only, in the order they show under Price:
+// where it was bought (a store or a person, distinct from a digital copy's storefront), its
+// product/serial code, and where it's kept. Lengths match the backend columns.
+const COPY_TEXT_FIELDS = [
+  { name: "purchasedFrom", labelKey: "purchasedFromLabel", helperKey: "purchasedFromHelperText", maxLength: 100 },
+  { name: "productCode", labelKey: "productCodeLabel", helperKey: "productCodeHelperText", maxLength: 64 },
+  { name: "location", labelKey: "locationLabel", helperKey: "locationHelperText", maxLength: 255 },
+] as const;
 
 // Today's date as a local YYYY-MM-DD string, for the Acquired date default on
 // a new copy — local, not UTC, so a late-night add never lands on tomorrow.
@@ -211,6 +247,11 @@ const LibraryItemDialog = ({
 }: LibraryItemDialogProps) => {
   const { t } = useTranslation();
   const { data: emulationConfig } = useEmulationConfig();
+  const { data: copyValues } = useCopyValues(open);
+  const copyFieldSuggestions: Partial<Record<(typeof COPY_TEXT_FIELDS)[number]["name"], string[]>> = {
+    purchasedFrom: copyValues?.purchasedFrom ?? [],
+    location: copyValues?.locations ?? [],
+  };
   const [romDrafts, setRomDrafts] = useState<Record<number, ExistingRomDraft>>({});
   const [newRoms, setNewRoms] = useState<NewRomDraft[]>([]);
   const nextNewRomKey = useRef(0);
@@ -336,12 +377,13 @@ const LibraryItemDialog = ({
     }
   }, [status, showTrackForSales, trackForSalesUnspecified, setValue]);
 
-  // Steelbook only means anything for a physical copy — cleared the same way trackForSales
-  // is cleared above when its own gating condition stops holding, rather than leaving a
-  // stale true value sitting unseen behind a hidden checkbox.
+  // The case type and condition only mean anything for a physical copy — cleared the same
+  // way trackForSales is cleared above when its own gating condition stops holding, rather
+  // than leaving a stale value sitting unseen behind a hidden field.
   useEffect(() => {
     if (watchedFormat !== "physical") {
-      setValue("steelbook", false);
+      setValue("caseType", "standard");
+      setValue("condition", undefined);
     }
   }, [watchedFormat, setValue]);
 
@@ -390,6 +432,16 @@ const LibraryItemDialog = ({
     const replacing = draft.replacement != null && platformSupported;
     return (!romAllowed || draft.remove || replacing) && (rom.saveStateCount > 0 || rom.hasInGameSave);
   });
+  const [watchedWhereabouts, watchedWhereaboutsTo, watchedWhereaboutsDate, watchedSoldPrice] = useWatch({
+    control,
+    name: ["whereabouts", "whereaboutsTo", "whereaboutsDate", "soldPrice"],
+  });
+  const whereaboutsValue = whereaboutsValueOf({
+    whereabouts: watchedWhereabouts,
+    whereaboutsTo: watchedWhereaboutsTo,
+    whereaboutsDate: watchedWhereaboutsDate,
+    soldPrice: watchedSoldPrice,
+  });
   const lostSaveStates = romsLosingSaves.reduce((total, rom) => total + rom.saveStateCount, 0);
   const losesInGameSave = romsLosingSaves.some((rom) => rom.hasInGameSave);
 
@@ -419,6 +471,11 @@ const LibraryItemDialog = ({
         // one actually clears it on the backend (undefined would be dropped
         // from the payload and the old date would survive the update).
         acquiredAt: values.acquiredAt || null,
+        purchasedFrom: values.purchasedFrom?.trim() || undefined,
+        productCode: values.productCode?.trim() || undefined,
+        location: values.location?.trim() || undefined,
+        // Extras that don't apply to the Whereabouts go as null, so an update clears them.
+        ...whereaboutsInput(whereaboutsValue),
       },
       changes
     );
@@ -523,15 +580,54 @@ const LibraryItemDialog = ({
         {watchedFormat === "physical" ? (
           <FormControl fullWidth sx={{ margin: "-10px 0 20px 0" }}>
             <Controller
-              name="steelbook"
+              name="caseType"
               control={control}
               render={({ field }) => (
-                <FormControlLabel
-                  control={
-                    <Checkbox checked={field.value ?? false} onChange={(event) => field.onChange(event.target.checked)} />
+                <TextField
+                  select
+                  fullWidth
+                  label={t("dialogs.libraryItem.caseTypeLabel")}
+                  helperText={t("dialogs.libraryItem.caseTypeHelperText")}
+                  value={field.value ?? "standard"}
+                  onChange={(event) => field.onChange(event.target.value as CaseType)}
+                >
+                  {CASE_TYPE_OPTIONS.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {t(option.labelKey)}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            />
+          </FormControl>
+        ) : null}
+        {watchedFormat === "physical" ? (
+          <FormControl fullWidth sx={{ margin: "0 0 20px 0" }}>
+            <Controller
+              name="condition"
+              control={control}
+              render={({ field }) => (
+                <TextField
+                  select
+                  fullWidth
+                  label={t("dialogs.libraryItem.conditionLabel")}
+                  helperText={t("dialogs.libraryItem.conditionHelperText")}
+                  value={field.value ?? ""}
+                  onChange={(event) =>
+                    field.onChange(event.target.value === "" ? undefined : (event.target.value as CopyCondition))
                   }
-                  label={t("dialogs.libraryItem.steelbookLabel")}
-                />
+                  // Show "None" when unset, rather than an empty box under the label.
+                  slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+                >
+                  <MenuItem value="">
+                    <em>{t("common.none")}</em>
+                  </MenuItem>
+                  {CONDITION_OPTIONS.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {t(option.labelKey)}
+                    </MenuItem>
+                  ))}
+                </TextField>
               )}
             />
           </FormControl>
@@ -863,6 +959,70 @@ const LibraryItemDialog = ({
               )}
             />
           </FormControl>
+        ) : null}
+        {status === "owned"
+          ? COPY_TEXT_FIELDS.map(({ name, labelKey, helperKey, maxLength }) => (
+              <FormControl key={name} fullWidth sx={{ margin: "10px 0 20px 0" }}>
+                <Controller
+                  name={name}
+                  control={control}
+                  render={({ field }) => {
+                    const suggestions = copyFieldSuggestions[name];
+                    const fieldProps = {
+                      fullWidth: true,
+                      label: t(`dialogs.libraryItem.${labelKey}`),
+                      error: Boolean(errors[name]),
+                      helperText: errors[name]
+                        ? t("dialogs.libraryItem.textTooLong", { max: maxLength })
+                        : t(`dialogs.libraryItem.${helperKey}`),
+                    };
+                    if (!suggestions) {
+                      return (
+                        <TextField
+                          {...fieldProps}
+                          value={field.value ?? ""}
+                          onChange={(event) => field.onChange(event.target.value)}
+                          slotProps={{ htmlInput: { maxLength } }}
+                        />
+                      );
+                    }
+                    // Free text with suggestions: the same freeSolo pattern as Digital Storefront,
+                    // with inputValue controlled so the typed text and the form value never drift.
+                    return (
+                      <Autocomplete
+                        freeSolo
+                        options={suggestions}
+                        value={field.value || null}
+                        inputValue={field.value ?? ""}
+                        onChange={(_event, value) => field.onChange(value ?? "")}
+                        onInputChange={(_event, value, reason) => {
+                          if (reason === "input" || reason === "clear") field.onChange(value);
+                        }}
+                        renderInput={(params) => (
+                          <TextField
+                            {...params}
+                            {...fieldProps}
+                            slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput, maxLength } }}
+                          />
+                        )}
+                      />
+                    );
+                  }}
+                />
+              </FormControl>
+            ))
+          : null}
+        {status === "owned" ? (
+          <WhereaboutsFields
+            value={whereaboutsValue}
+            onChange={(patch) => {
+              if (patch.whereabouts !== undefined) setValue("whereabouts", patch.whereabouts, { shouldDirty: true });
+              if (patch.whereaboutsTo !== undefined) setValue("whereaboutsTo", patch.whereaboutsTo, { shouldDirty: true });
+              if (patch.whereaboutsDate !== undefined)
+                setValue("whereaboutsDate", patch.whereaboutsDate, { shouldDirty: true });
+              if ("soldPrice" in patch) setValue("soldPrice", patch.soldPrice, { shouldDirty: true });
+            }}
+          />
         ) : null}
         {status === "wishlist" && showTrackForSales ? (
           <FormControl fullWidth sx={{ margin: "10px 0 0 0" }}>

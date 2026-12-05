@@ -741,7 +741,35 @@ export type GameSortOption =
 export type CatalogSortOption = "name_asc" | "name_desc" | "count_desc";
 export type RatingBoard = "esrb" | "pegi" | "cero" | "usk" | "grac" | "classind" | "acb" | "iarc";
 
-export interface LibraryItem {
+// Which case a physical copy came in (backend CaseType).
+export type CaseType = "standard" | "steelbook" | "standard_and_steelbook";
+
+// One condition scale, best first, shared by game copies and owned consoles and
+// accessories (backend CopyCondition). Null on a copy means not set.
+export type CopyCondition =
+  | "sealed"
+  | "mint"
+  | "like_new"
+  | "very_good"
+  | "good"
+  | "fair"
+  | "poor"
+  | "damaged";
+
+// Where an owned copy is (backend Whereabouts). A loaned copy still counts as owned;
+// sold, traded and lost ones no longer do.
+export type Whereabouts = "in_collection" | "loaned" | "sold" | "traded" | "lost";
+
+// The whereabouts fields every owned copy (game, console, accessory) carries.
+export interface WhereaboutsFields {
+  whereabouts: Whereabouts;
+  whereaboutsTo: string | null;
+  // yyyy-mm-dd, or null.
+  whereaboutsDate: string | null;
+  soldPrice: number | null;
+}
+
+export interface LibraryItem extends WhereaboutsFields {
   id: number;
   gameId: number;
   platformId: number | null;
@@ -759,7 +787,11 @@ export interface LibraryItem {
   trackForSales: boolean;
   acquiredAt: string | null;
   notes: string | null;
-  steelbook: boolean;
+  caseType: CaseType;
+  condition: CopyCondition | null;
+  purchasedFrom: string | null;
+  productCode: string | null;
+  location: string | null;
   isOnSale: boolean;
   salePriceAmount: number | null;
   salePriceCurrency: string | null;
@@ -889,7 +921,15 @@ export interface LibraryItemInput {
   trackForSales?: boolean;
   acquiredAt?: string | null;
   notes?: string | null;
-  steelbook?: boolean;
+  caseType?: CaseType;
+  condition?: CopyCondition | null;
+  purchasedFrom?: string | null;
+  productCode?: string | null;
+  location?: string | null;
+  whereabouts?: Whereabouts;
+  whereaboutsTo?: string | null;
+  whereaboutsDate?: string | null;
+  soldPrice?: number | null;
 }
 
 // Step 3 of BulkAddDialog — a deliberate subset of LibraryItemInput (just Ownership/
@@ -1081,7 +1121,9 @@ export interface LibraryHardwarePlatform extends NamedLookup {
   wishlistedCount: number;
 }
 
-export type HardwareCondition = "sealed" | "new" | "like_new" | "good" | "fair" | "poor";
+// Hardware shares the game copies' condition scale (backend CopyCondition); the name is
+// kept for the hardware components that already use it.
+export type HardwareCondition = CopyCondition;
 
 export type HardwareReferenceType = "Device" | "Accessory";
 
@@ -1243,7 +1285,7 @@ export interface AccessoryInput {
   ownership?: UserAccessoryInput;
 }
 
-export interface UserDevice {
+export interface UserDevice extends WhereaboutsFields {
   id: number;
   deviceId: number;
   status: LibraryStatus;
@@ -1259,9 +1301,13 @@ export interface UserDeviceInput {
   purchasePrice?: number | null;
   serialNumber?: string | null;
   notes?: string | null;
+  whereabouts?: Whereabouts;
+  whereaboutsTo?: string | null;
+  whereaboutsDate?: string | null;
+  soldPrice?: number | null;
 }
 
-export interface UserAccessory {
+export interface UserAccessory extends WhereaboutsFields {
   id: number;
   accessoryId: number;
   status: LibraryStatus;
@@ -1277,6 +1323,10 @@ export interface UserAccessoryInput {
   purchasePrice?: number | null;
   serialNumber?: string | null;
   notes?: string | null;
+  whereabouts?: Whereabouts;
+  whereaboutsTo?: string | null;
+  whereaboutsDate?: string | null;
+  soldPrice?: number | null;
 }
 
 export interface RecentlyAddedHardwareItem {
@@ -1334,4 +1384,139 @@ export interface EventDetail extends EventSummary {
   videos: EventVideo[];
   networks: EventNetwork[];
   games: EventGameTile[];
+}
+
+// Toys-to-Life (LEGO Dimensions, Disney Infinity, amiibo): a line's packs are reference data
+// seeded from the project's CSVs; only the ownership, rating, tags and notes are yours.
+export interface ToysToLifeParentGame {
+  name: string;
+  igdbId: number;
+  // Set only when the game is in your library (its page exists).
+  slug: string | null;
+  uuid: string | null;
+  coverUrl: string | null;
+}
+
+export interface ToysToLifeLineGame {
+  name: string;
+  igdbId: number;
+}
+
+export interface ToysToLifeLine {
+  slug: string;
+  name: string;
+  // The line's first game; null for amiibo, which has no one game.
+  parentGame: ToysToLifeParentGame | null;
+  // Every game its packs work with: the line's own, oldest first (Disney Infinity 1.0, 2.0,
+  // 3.0), or for amiibo every game one works with, by name.
+  games: ToysToLifeLineGame[];
+  packCount: number;
+  ownedCount: number;
+  wishlistCount: number;
+}
+
+export interface ToysToLifeItemSummary {
+  id: number;
+  uuid: string;
+  line: string;
+  setNumber: string;
+  name: string;
+  packType: string;
+  franchise: string | null;
+  // amiibo's series (Super Smash Bros., Animal Crossing, ...).
+  series: string | null;
+  minifigures: string | null;
+  // Only starter kits are tied to a platform.
+  platformName: string | null;
+  platformIgdbId: number | null;
+  igdbId: number | null;
+  // The game the pack works with: one of its line's games' igdbId; null for amiibo.
+  gameIgdbId: number | null;
+  // The IGDB ids of every game an amiibo works with; empty for the other lines.
+  worksWithIgdbIds: number[];
+  // The maker's model number on the toy (Disney Infinity's INF-1000001), or an amiibo's ID.
+  modelNumber: string | null;
+  imageUrl: string | null;
+  // Like a game: both are true when you own one copy and want another.
+  owned: boolean;
+  wishlisted: boolean;
+  rating: number | null;
+}
+
+export type ToysToLifeReleaseRegion =
+  | "north_america"
+  | "europe"
+  | "japan"
+  | "australia"
+  | "worldwide";
+
+export interface ToysToLifeReleaseDate {
+  region: ToysToLifeReleaseRegion;
+  // An ISO date, or just a year when that's all that's known.
+  date: string;
+}
+
+// One copy of a pack you own or want; a pack can have several (sealed and opened, ...).
+export interface ToysToLifeCopy {
+  id: number;
+  status: LibraryStatus;
+  // What you paid (owned) or would pay (wishlisted), in your display currency.
+  price: number | null;
+  notes: string | null;
+}
+
+export interface ToysToLifeItemDetail extends ToysToLifeItemSummary {
+  // owned/wishlisted follow from these.
+  copies: ToysToLifeCopy[];
+  summary: string | null;
+  igdbUrl: string | null;
+  // The official building instructions, offered as a one-click Manual link.
+  manualUrl: string | null;
+  releaseDates: ToysToLifeReleaseDate[];
+  lineName: string;
+  // Null for amiibo, which work with many games (worksWith).
+  parentGame: ToysToLifeParentGame | null;
+  // The games an amiibo works with, by platform; empty for the other lines.
+  worksWith: ToysToLifeWorksWithGame[];
+  tags: Tag[];
+}
+
+// A game an amiibo works with on one platform, and what it does there. slug/uuid are set when
+// the game is in your library; igdbId is null when IGDB has no entry for it.
+export interface ToysToLifeWorksWithGame {
+  name: string;
+  igdbId: number | null;
+  platformName: string;
+  platformIgdbId: number;
+  usage: string | null;
+  slug: string | null;
+  uuid: string | null;
+}
+
+export interface ToysToLifeWorksWithItem extends ToysToLifeItemSummary {
+  // What it does in the game (one per platform that says something different).
+  usages: string[];
+}
+
+// The game page's section for a line whose toys each work with many games (amiibo).
+export interface ToysToLifeWorksWithSection {
+  line: string;
+  lineName: string;
+  items: ToysToLifeWorksWithItem[];
+}
+
+// The game page's Toys to Life section: its line's packs, with only the starter kits for the
+// platforms you own the game on.
+export interface ToysToLifeGameSection {
+  line: string;
+  lineName: string;
+  items: ToysToLifeItemSummary[];
+}
+
+export interface ToysToLifeNote {
+  id: number;
+  itemId: number;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
 }

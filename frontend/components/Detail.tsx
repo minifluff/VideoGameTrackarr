@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+
+export { Section } from "./Section";
 import { Link } from "react-router-dom";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -240,4 +242,24 @@ export const EmptyLine = ({ children }: { children: ReactNode }) => (
   <Typography variant="body2" sx={{ color: "text.secondary", fontStyle: "italic" }}>
     {children}
   </Typography>
+);
+
+// The two-column body under a hero: wide content on the left, the user's own data (library,
+// progress, tags, notes) on the right; one column on phones, or when there's no side content.
+// (Upstream's Detail.tsx has this too; ported for the Toys-to-Life pack page.)
+export const DetailColumns = ({ main, side }: { main: ReactNode; side: ReactNode }) => (
+  <Box
+    sx={{
+      display: "grid",
+      gridTemplateColumns: {
+        xs: "minmax(0, 1fr)",
+        lg: side ? "minmax(0, 1.55fr) minmax(320px, 1fr)" : "minmax(0, 1fr)",
+      },
+      columnGap: 3.5,
+      "& > *": { minWidth: 0 },
+    }}
+  >
+    <Box>{main}</Box>
+    <Box>{side}</Box>
+  </Box>
 );

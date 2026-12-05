@@ -40,7 +40,6 @@ from app.models.hardware import (
     DeviceNote,
     DeviceTag,
     DeviceType,
-    HardwareCondition,
     HardwarePlatform,
     Manufacturer,
     StorageVariant,
@@ -49,6 +48,8 @@ from app.models.hardware import (
 )
 from app.models.library import (
     BiosFile,
+    CaseType,
+    CopyCondition,
     GameGuide,
     GameProgress,
     GameTag,
@@ -65,7 +66,9 @@ from app.models.library import (
     RomFile,
     RomSaveState,
     Tag,
+    Whereabouts,
 )
+from app.models.toys_to_life import ToysToLifeCopy, ToysToLifeItem, ToysToLifeNote, ToysToLifeTag
 from app.schemas.backup import (
     BACKUP_FORMAT_VERSION,
     BackupAccessory,
@@ -94,10 +97,12 @@ from app.schemas.backup import (
     BackupRomSaveState,
     BackupStorageVariant,
     BackupTag,
+    BackupToysToLifeCopy,
+    BackupToysToLifeItem,
     BackupUserAccessory,
     BackupUserHardware,
 )
-from app.services import guide_service, rom_service, upload_service
+from app.services import guide_service, rom_service, toys_to_life_adoption, upload_service
 
 BACKUPS_DIR = BACKEND_DIR / "db" / "backups"
 
@@ -179,6 +184,15 @@ def build_backup_payload(db: Session, *, roms: bool = False, bios: bool = False)
                 edition=li.edition,
                 acquired_at=li.acquired_at.isoformat() if li.acquired_at else None,
                 notes=li.notes,
+                case_type=li.case_type.value,
+                condition=li.condition.value if li.condition else None,
+                whereabouts=li.whereabouts.value,
+                whereabouts_to=li.whereabouts_to,
+                whereabouts_date=li.whereabouts_date.isoformat() if li.whereabouts_date else None,
+                sold_price=li.sold_price,
+                purchased_from=li.purchased_from,
+                product_code=li.product_code,
+                location=li.location,
             )
             for li in db.scalars(select(LibraryItem))
         ],
@@ -211,6 +225,7 @@ def build_backup_payload(db: Session, *, roms: bool = False, bios: bool = False)
         ],
         notes=[BackupNote(id=n.id, game_id=n.game_id, body=n.body) for n in db.scalars(select(Note))],
         game_tags=[BackupGameTag(game_id=gt.game_id, tag_id=gt.tag_id) for gt in db.scalars(select(GameTag))],
+        toys_to_life=_toys_to_life_rows(db),
         # Guides & Cheats entries — links and files alike (the files themselves only travel
         # in a full-backup .zip, under files/guides/, like ROMs).
         guides=[
@@ -284,6 +299,10 @@ def build_backup_payload(db: Session, *, roms: bool = False, bios: bool = False)
                 purchase_price=ud.purchase_price,
                 serial_number=ud.serial_number,
                 notes=ud.notes,
+                whereabouts=ud.whereabouts.value,
+                whereabouts_to=ud.whereabouts_to,
+                whereabouts_date=ud.whereabouts_date.isoformat() if ud.whereabouts_date else None,
+                sold_price=ud.sold_price,
             )
             for ud in db.scalars(select(UserDevice))
         ],
@@ -296,6 +315,10 @@ def build_backup_payload(db: Session, *, roms: bool = False, bios: bool = False)
                 purchase_price=ua.purchase_price,
                 serial_number=ua.serial_number,
                 notes=ua.notes,
+                whereabouts=ua.whereabouts.value,
+                whereabouts_to=ua.whereabouts_to,
+                whereabouts_date=ua.whereabouts_date.isoformat() if ua.whereabouts_date else None,
+                sold_price=ua.sold_price,
             )
             for ua in db.scalars(select(UserAccessory))
         ],
@@ -489,6 +512,81 @@ def _write_safety_snapshot(db: Session) -> Path:
     return path
 
 
+def _toys_to_life_rows(db: Session) -> list[BackupToysToLifeItem]:
+    """Only packs that carry some of your own state — the rest is reference data."""
+    notes: dict[int, list[str]] = {}
+    for note in db.scalars(select(ToysToLifeNote).order_by(ToysToLifeNote.created_at, ToysToLifeNote.id)):
+        notes.setdefault(note.item_id, []).append(note.body)
+    tag_ids: dict[int, list[int]] = {}
+    for link in db.scalars(select(ToysToLifeTag)):
+        tag_ids.setdefault(link.item_id, []).append(link.tag_id)
+    copies: dict[int, list[BackupToysToLifeCopy]] = {}
+    for copy in db.scalars(select(ToysToLifeCopy).order_by(ToysToLifeCopy.id)):
+        copies.setdefault(copy.item_id, []).append(
+            BackupToysToLifeCopy(status=copy.status.value, price=copy.price, notes=copy.notes)
+        )
+    rows = []
+    for item in db.scalars(select(ToysToLifeItem).order_by(ToysToLifeItem.line, ToysToLifeItem.set_number)):
+        if item.id in copies or item.id in notes or item.id in tag_ids or item.user_rating is not None:
+            rows.append(
+                BackupToysToLifeItem(
+                    line=item.line,
+                    set_number=item.set_number,
+                    copies=copies.get(item.id, []),
+                    rating=item.user_rating,
+                    notes=notes.get(item.id, []),
+                    tag_ids=sorted(tag_ids.get(item.id, [])),
+                )
+            )
+    return rows
+
+
+def _restore_toys_to_life(db: Session, rows: list[BackupToysToLifeItem]) -> None:
+    """Re-applies your state to the packs by (line, set_number). A pack this install doesn't
+    have (a line added after the backup was made) is skipped, as is a tag the backup lacks."""
+    items = {(item.line, item.set_number): item.id for item in db.scalars(select(ToysToLifeItem))}
+    tag_ids = set(db.scalars(select(Tag.id)))
+    for row in rows:
+        item_id = items.get((row.line, row.set_number))
+        if item_id is None:
+            continue
+        db.add_all(
+            ToysToLifeCopy(item_id=item_id, status=LibraryStatus(copy.status), price=copy.price, notes=copy.notes)
+            for copy in row.copies
+        )
+        if row.rating is not None:
+            db.execute(update(ToysToLifeItem).where(ToysToLifeItem.id == item_id).values(user_rating=row.rating))
+        for body in row.notes:
+            db.add(ToysToLifeNote(item_id=item_id, body=body))
+        for tag_id in sorted(set(row.tag_ids) & tag_ids):
+            db.add(ToysToLifeTag(item_id=item_id, tag_id=tag_id))
+
+
+def _restored_case_type(row: BackupLibraryItem) -> CaseType:
+    """Newer files carry the case type; older ones only the Steelbook flag."""
+    if row.case_type:
+        return CaseType(row.case_type)
+    return CaseType.STEELBOOK if row.steelbook else CaseType.STANDARD
+
+
+def _restored_condition(value: str | None) -> CopyCondition | None:
+    """Files from before the shared condition scale can carry hardware's old "new"
+    condition, now Mint."""
+    if not value:
+        return None
+    return CopyCondition.MINT if value == "new" else CopyCondition(value)
+
+
+def _restored_whereabouts(row: BackupLibraryItem | BackupUserHardware | BackupUserAccessory) -> dict:
+    """Older files have none: the copy is in the collection."""
+    return {
+        "whereabouts": Whereabouts(row.whereabouts) if row.whereabouts else Whereabouts.IN_COLLECTION,
+        "whereabouts_to": row.whereabouts_to,
+        "whereabouts_date": date.fromisoformat(row.whereabouts_date) if row.whereabouts_date else None,
+        "sold_price": row.sold_price,
+    }
+
+
 def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None = None) -> BackupRestoreResult:
     """Full replace, not merge: a personal single-instance tool has no sensible way to
     "merge" two libraries (which copy of a duplicate game wins?), so restoring a backup
@@ -577,6 +675,10 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
     db.execute(delete(StorageVariant))
     db.execute(delete(Color))
 
+    db.execute(delete(ToysToLifeCopy))
+    db.execute(delete(ToysToLifeNote))
+    db.execute(delete(ToysToLifeTag))
+    db.execute(update(ToysToLifeItem).values(user_rating=None))
     db.execute(delete(GameTag))
     db.execute(delete(Note))
     db.execute(delete(GameGuide))
@@ -660,6 +762,12 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
                 edition=li.edition,
                 acquired_at=date.fromisoformat(li.acquired_at) if li.acquired_at else None,
                 notes=li.notes,
+                case_type=_restored_case_type(li),
+                condition=_restored_condition(li.condition),
+                **_restored_whereabouts(li),
+                purchased_from=li.purchased_from,
+                product_code=li.product_code,
+                location=li.location,
             )
         )
     # platform_id is required now — a backup taken before per-platform Progress has no way
@@ -761,7 +869,8 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
                 id=uh.id,
                 device_id=uh.hardware_id,
                 status=LibraryStatus(uh.status),
-                condition=HardwareCondition(uh.condition) if uh.condition else None,
+                condition=_restored_condition(uh.condition),
+                **_restored_whereabouts(uh),
                 purchase_price=uh.purchase_price,
                 serial_number=uh.serial_number,
                 notes=uh.notes,
@@ -773,7 +882,8 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
                 id=ua.id,
                 accessory_id=ua.accessory_id,
                 status=LibraryStatus(ua.status),
-                condition=HardwareCondition(ua.condition) if ua.condition else None,
+                condition=_restored_condition(ua.condition),
+                **_restored_whereabouts(ua),
                 purchase_price=ua.purchase_price,
                 serial_number=ua.serial_number,
                 notes=ua.notes,
@@ -852,6 +962,13 @@ def restore_backup(db: Session, payload: BackupPayload, files_zip: Path | None =
                 db.add(RomSaveState(**state))
         else:
             orphaned_rom_files.extend(snap["files"])
+
+    _restore_toys_to_life(db, payload.toys_to_life)
+    # A backup from before Toys to Life tracked the packs as add-ons of their games (and the
+    # starter kits through the games' copies); move that onto the packs. A backup carrying
+    # its own toys_to_life rows already has the state where it belongs.
+    if not payload.toys_to_life:
+        toys_to_life_adoption.adopt_library_state(db)
 
     db.commit()
     rom_service.delete_files(orphaned_rom_files)

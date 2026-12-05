@@ -31,6 +31,7 @@ import {
 import { useAttachAccessoryTag, useDetachAccessoryTag } from "../hooks/useTags";
 import { useCurrency } from "../theme/CurrencyProvider";
 import { formatCurrency } from "../utils/currency";
+import { useWhereaboutsLine } from "../hooks/useWhereaboutsLine";
 import { useUserAccessoryList } from "../hooks/useUserAccessories";
 import { CONDITION_LABELS, RATING_BOARD_LABELS } from "../utils/hardwareLabels";
 import { hardwareIdentifier } from "../utils/identifiers";
@@ -40,6 +41,7 @@ const sectionCardSx = { borderRadius: 2, overflow: "hidden" } as const;
 
 const AccessoryDetails = () => {
   const { t } = useTranslation();
+  const whereaboutsLine = useWhereaboutsLine();
   const { identifier } = useParams<{ identifier: string }>();
   const navigate = useNavigate();
 
@@ -205,6 +207,9 @@ const AccessoryDetails = () => {
                     label={t("hardware.detailsShared.conditionLabel")}
                     value={primaryOwnership.condition ? CONDITION_LABELS[primaryOwnership.condition] : null}
                   />
+                  {primaryOwnership.status === "owned" && primaryOwnership.whereabouts !== "in_collection" ? (
+                    <FieldRow label={t("dialogs.whereabouts.label")} value={whereaboutsLine(primaryOwnership)} />
+                  ) : null}
                 </Stack>
               ) : (
                 <Typography color="text.secondary">{t("hardware.detailsShared.inventoryNotTracked")}</Typography>

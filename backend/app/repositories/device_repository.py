@@ -5,7 +5,7 @@ from sqlalchemy import ColumnElement, delete, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.hardware import AccessoryDeviceLink, Device, DeviceNote, DeviceTag, HardwareReferenceEntry, UserDevice
-from app.models.library import LibraryStatus
+from app.models.library import LibraryStatus, in_collection
 
 # Repositories only add/flush/delete — they never commit. The service that calls them owns
 # the transaction boundary. Mirrors game_repository.py's shape exactly.
@@ -25,7 +25,7 @@ class DeviceWithStatus:
 
 
 def _owned_exists(device_id_column: ColumnElement[int]) -> ColumnElement[bool]:
-    return exists().where(UserDevice.device_id == device_id_column, UserDevice.status == LibraryStatus.OWNED)
+    return exists().where(UserDevice.device_id == device_id_column, in_collection(UserDevice))
 
 
 def _wishlisted_exists(device_id_column: ColumnElement[int]) -> ColumnElement[bool]:
@@ -37,7 +37,10 @@ def _wishlisted_exists(device_id_column: ColumnElement[int]) -> ColumnElement[bo
 def _count_subquery(device_id_column: ColumnElement[int], status: LibraryStatus) -> ColumnElement[int]:
     return (
         select(func.count(UserDevice.id))
-        .where(UserDevice.device_id == device_id_column, UserDevice.status == status)
+        .where(
+            UserDevice.device_id == device_id_column,
+            in_collection(UserDevice) if status == LibraryStatus.OWNED else UserDevice.status == status,
+        )
         .scalar_subquery()
     )
 
@@ -81,9 +84,8 @@ def list_devices(
     if hardware_platform_ids:
         stmt = stmt.where(Device.hardware_platform_id.in_(hardware_platform_ids))
     if status is not None:
-        stmt = stmt.where(
-            exists().where(UserDevice.device_id == Device.id, UserDevice.status == status)
-        )
+        # Owned means one still in the collection (or on loan), as the cards count it.
+        stmt = stmt.where(_owned_exists(Device.id) if status == LibraryStatus.OWNED else _wishlisted_exists(Device.id))
     stmt = stmt.order_by(Device.official_name)
     return [_row_to_device_with_status(row) for row in db.execute(stmt)]
 

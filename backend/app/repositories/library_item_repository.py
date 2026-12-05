@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.catalog import Game
+from app.models.hardware import UserAccessory, UserDevice
 from app.models.library import LibraryItem, LibraryStatus, RomFile
 
 
@@ -19,6 +20,27 @@ def list_distinct_storefronts(db: Session) -> list[str]:
         .order_by(LibraryItem.digital_storefront)
     )
     return list(db.scalars(stmt))
+
+
+def list_distinct_copy_values(db: Session, column: Any) -> list[str]:
+    """Every distinct value of a free-text copy field (purchased_from, location) on *owned*
+    copies, sorted — the Games list's filter options and the copy form's suggestions. Owned
+    only, like the filters: the fields are owned-only in the form."""
+    stmt = (
+        select(column)
+        .distinct()
+        .where(column.is_not(None), LibraryItem.status == LibraryStatus.OWNED)
+        .order_by(column)
+    )
+    return list(db.scalars(stmt))
+
+
+def list_whereabouts_names(db: Session) -> list[str]:
+    """Every person or store a game copy, device or accessory was loaned, sold or traded to,
+    sorted: the To box's suggestions, shared across games and hardware."""
+    columns = (LibraryItem.whereabouts_to, UserDevice.whereabouts_to, UserAccessory.whereabouts_to)
+    names = {name for column in columns for name in db.scalars(select(column).distinct().where(column.is_not(None)))}
+    return sorted(names, key=str.casefold)
 
 
 def list_all_library_items(db: Session) -> list[LibraryItem]:

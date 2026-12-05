@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.catalog import Game, Platform, Region
 from app.models.library import LibraryItem, LibraryStatus
 from app.repositories import game_repository, library_item_repository
+from app.schemas.whereabouts import drop_null_whereabouts
 from app.services import itad_service, nintendo_service, platprices_service, rom_service
 from app.services.exceptions import NotFoundError
 
@@ -98,6 +99,14 @@ def list_distinct_storefronts(db: Session) -> list[str]:
     return library_item_repository.list_distinct_storefronts(db)
 
 
+def list_copy_values(db: Session) -> dict[str, list[str]]:
+    return {
+        "purchased_from": library_item_repository.list_distinct_copy_values(db, LibraryItem.purchased_from),
+        "locations": library_item_repository.list_distinct_copy_values(db, LibraryItem.location),
+        "whereabouts_to": library_item_repository.list_whereabouts_names(db),
+    }
+
+
 def add_library_item(db: Session, game_id: int, **fields: Any) -> LibraryItem:
     _require_game(db, game_id)
     item = library_item_repository.create_library_item(db, game_id=game_id, **fields)
@@ -112,6 +121,10 @@ def _update_library_item(db: Session, item_id: int, **fields: Any) -> tuple[Libr
     orphaned filenames for the caller to delete from disk once its own
     transaction commits. Bulk callers use this so a whole batch commits once."""
     item = _require_library_item(db, item_id)
+    # The case type can't be unset, only changed; an explicit null leaves it as it is.
+    if "case_type" in fields and fields["case_type"] is None:
+        del fields["case_type"]
+    drop_null_whereabouts(fields)
     was_wishlist = item.status == LibraryStatus.WISHLIST
     item = library_item_repository.update_library_item(db, item, **fields)
     # A wishlist copy that becomes owned gets an acquired date — today, unless

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import AddIcon from "@mui/icons-material/Add";
 import CheckIcon from "@mui/icons-material/Check";
 import CloudDownloadIcon from "@mui/icons-material/CloudDownload";
@@ -16,6 +16,7 @@ import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Tooltip from "@mui/material/Tooltip";
+import Typography from "@mui/material/Typography";
 import { isAxiosError } from "axios";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
@@ -41,6 +42,9 @@ import { useUndoableAction } from "../hooks/useUndoableAction";
 import { useUpdateGameVisibility } from "../hooks/useGames";
 import { useGogInstallers, useGogStatus } from "../hooks/useIntegrations";
 import { formatCurrency } from "../utils/currency";
+import { conditionLabelKey } from "../utils/conditions";
+import { isInCollection, whereaboutsLabelKey } from "../utils/whereabouts";
+import { useWhereaboutsLine } from "../hooks/useWhereaboutsLine";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import ConfirmDialog from "./ConfirmDialog";
 import { EmptyLine, ListRow, Panel, Pill, RowAction, SectionAction } from "./Detail";
@@ -182,6 +186,31 @@ const GameLibrarySection = ({
       : label;
   };
 
+  // A copy's own details on one line — "Humble Bundle · BLES-01234 · Shelf B" — each part
+  // labelled by its tooltip, since the values alone don't say which is which.
+  const renderCopyDetails = (item: LibraryItem) => {
+    const parts = [
+      { key: "purchasedFrom", value: item.purchasedFrom, label: t("games.library.purchasedFromLabel") },
+      { key: "productCode", value: item.productCode, label: t("games.library.productCodeLabel") },
+      { key: "location", value: item.location, label: t("games.library.locationLabel") },
+    ].filter((part) => part.value);
+    if (parts.length === 0) return null;
+    return (
+      <Box component="span" data-testid="copy-details" sx={{ display: "block" }}>
+        {parts.map((part, index) => (
+          <Fragment key={part.key}>
+            {index > 0 ? " · " : null}
+            <Tooltip title={part.label}>
+              <Box component="span" aria-label={`${part.label}: ${part.value}`}>
+                {part.value}
+              </Box>
+            </Tooltip>
+          </Fragment>
+        ))}
+      </Box>
+    );
+  };
+
   const romNames = (item: LibraryItem) =>
     item.roms.map((rom) => (rom.label ? `${rom.label} (${rom.originalFilename})` : rom.originalFilename)).join(", ");
 
@@ -237,10 +266,14 @@ const GameLibrarySection = ({
       },
     });
 
-  // Owned copies first, then the wishlist, as the two tables used to be.
+  // Owned copies first, then the wishlist, as the two tables used to be; sold, traded and
+  // lost copies after both, in their own muted "No longer in collection" group.
   const visibleItems = (libraryItems ?? [])
     .filter((item) => !isItemPending(item.id))
     .sort((a, b) => (a.status === b.status ? 0 : a.status === "owned" ? -1 : 1));
+  const isGone = (item: LibraryItem) => item.status === "owned" && !isInCollection(item.whereabouts);
+  const whereaboutsLine = useWhereaboutsLine();
+  const copyGroups = [visibleItems.filter((item) => !isGone(item)), visibleItems.filter(isGone)];
 
   const handleAddClick = (status: LibraryStatus) => {
     setDialogStatus(status);
@@ -329,7 +362,16 @@ const GameLibrarySection = ({
     }
   };
 
-  const handleDialogSubmit = async (values: LibraryItemFormValues, romChanges: RomChanges) => {
+  const handleDialogSubmit = async (formValues: LibraryItemFormValues, romChanges: RomChanges) => {
+    // null, not undefined: an update leaves out undefined fields, so clearing the
+    // condition or a copy detail would otherwise never reach the server.
+    const values = {
+      ...formValues,
+      condition: formValues.condition ?? null,
+      purchasedFrom: formValues.purchasedFrom ?? null,
+      productCode: formValues.productCode ?? null,
+      location: formValues.location ?? null,
+    };
     let savedItem: LibraryItem;
     try {
       if (dialogItem) {
@@ -407,99 +449,128 @@ const GameLibrarySection = ({
         {visibleItems.length === 0 ? (
           <EmptyLine>{t("games.library.empty")}</EmptyLine>
         ) : (
-          <Panel>
-            {visibleItems.map((item) => {
-              const owned = item.status === "owned";
-              // Format, with Steelbook only for a physical copy marked as one.
-              const formatLine = [
-                formatStorefrontLabel(item),
-                item.format === "physical" && item.steelbook ? t("games.library.steelbookColumn") : null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
-              const showGogInstallerIcon =
-                (item.digitalStorefront === "GOG" && downloadedGogInstallerLabels.length > 0) ||
-                (isUploadableItem(item) && uploadedInstallerNames.length > 0);
-              return (
-                <ListRow
-                  key={item.id}
-                  label={item.platformName ?? t("games.about.unknownPlatform")}
-                  onClick={() => handleEditClick(item.id)}
-                  title={item.platformName ?? t("games.about.unknownPlatform")}
-                  subtitle={
-                    <>
-                      {formatLine || item.roms.length || showGogInstallerIcon ? (
-                        <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-                          {formatLine}
-                          {renderRomIcon(item)}
-                          {renderGogInstallerIcon(item)}
-                        </Box>
-                      ) : null}
-                      {item.edition ? <Box component="span" sx={{ display: "block" }}>{item.edition}</Box> : null}
-                      {renderSaleLine(item)}
-                    </>
-                  }
-                  trailing={
-                    <Pill
-                      small
-                      tone={owned ? "owned" : "wishlist"}
-                      icon={owned ? <CheckIcon /> : <FavoriteIcon />}
-                      title={owned ? t("games.library.ownedChip") : t("games.library.wishlistChip")}
-                    >
-                      {/* Phone screens get just the colored symbol — the text returns
-                          from sm up, so the row keeps its full chip on wider screens. */}
-                      <Box
-                        component="span"
-                        sx={{ display: { xs: "none", sm: "inline" } }}
-                      >
-                        {owned ? t("games.library.ownedChip") : t("games.library.wishlistChip")}
-                      </Box>
-                    </Pill>
-                  }
-                  actions={
-                    <>
-                      {gogStatus?.configured && isGogCopy(item) && (
-                        <RowAction
-                          title={t("games.gogInstallers.openButton")}
-                          icon={<CloudDownloadIcon fontSize="small" />}
-                          onClick={() => setInstallersOpen(true)}
+          <>
+          {copyGroups.map((items, groupIndex) =>
+            items.length === 0 ? null : (
+              <Fragment key={groupIndex}>
+                {groupIndex === 1 ? (
+                  <Typography variant="overline" color="text.secondary" component="div" sx={{ mt: copyGroups[0].length ? 2 : 0 }}>
+                    {t("games.library.goneGroup")}
+                  </Typography>
+                ) : null}
+                <Box sx={groupIndex === 1 ? { opacity: 0.7 } : undefined} data-testid={groupIndex === 1 ? "gone-copies" : undefined}>
+                  <Panel>
+                    {items.map((item) => {
+                      const owned = item.status === "owned";
+                      const whereabouts = owned ? whereaboutsLine(item) : null;
+                      // Format, then a physical copy's case ("Steelbook", "+ Steelbook") and
+                      // condition ("Like New").
+                      const formatLine = [
+                        formatStorefrontLabel(item),
+                        item.format === "physical" && item.caseType !== "standard"
+                          ? t(`games.library.caseTypeShort.${item.caseType}`)
+                          : null,
+                        item.format === "physical" && item.condition ? t(conditionLabelKey(item.condition)) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
+                      const showGogInstallerIcon =
+                        (item.digitalStorefront === "GOG" && downloadedGogInstallerLabels.length > 0) ||
+                        (isUploadableItem(item) && uploadedInstallerNames.length > 0);
+                      return (
+                        <ListRow
+                          key={item.id}
+                          label={item.platformName ?? t("games.about.unknownPlatform")}
+                          onClick={() => handleEditClick(item.id)}
+                          title={item.platformName ?? t("games.about.unknownPlatform")}
+                          subtitle={
+                            <>
+                              {formatLine || item.roms.length || showGogInstallerIcon ? (
+                                <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                                  {formatLine}
+                                  {renderRomIcon(item)}
+                                  {renderGogInstallerIcon(item)}
+                                </Box>
+                              ) : null}
+                              {item.edition ? <Box component="span" sx={{ display: "block" }}>{item.edition}</Box> : null}
+                              {renderCopyDetails(item)}
+                              {whereabouts ? (
+                                <Box component="span" sx={{ display: "block" }} data-testid="copy-whereabouts">
+                                  {whereabouts}
+                                </Box>
+                              ) : null}
+                              {renderSaleLine(item)}
+                            </>
+                          }
+                          trailing={
+                            owned && item.whereabouts !== "in_collection" ? (
+                              <Pill small tone={item.whereabouts === "loaned" ? "accent" : undefined}>
+                                {t(whereaboutsLabelKey(item.whereabouts))}
+                              </Pill>
+                            ) : (
+                              <Pill
+                                small
+                                tone={owned ? "owned" : "wishlist"}
+                                icon={owned ? <CheckIcon /> : <FavoriteIcon />}
+                                title={owned ? t("games.library.ownedChip") : t("games.library.wishlistChip")}
+                              >
+                                {/* Phone screens get just the colored symbol — the text returns
+                                    from sm up, so the row keeps its full chip on wider screens. */}
+                                <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+                                  {owned ? t("games.library.ownedChip") : t("games.library.wishlistChip")}
+                                </Box>
+                              </Pill>
+                            )
+                          }
+                          actions={
+                            <>
+                              {gogStatus?.configured && isGogCopy(item) && (
+                                <RowAction
+                                  title={t("games.gogInstallers.openButton")}
+                                  icon={<CloudDownloadIcon fontSize="small" />}
+                                  onClick={() => setInstallersOpen(true)}
+                                />
+                              )}
+                              {item.roms.length > 0 && (
+                                <RowAction
+                                  title={t("dialogs.libraryItem.romLabel")}
+                                  icon={<CloudDownloadIcon fontSize="small" />}
+                                  onClick={() => setRomsDownloadItem(item)}
+                                />
+                              )}
+                              {isUploadableItem(item) && uploadedInstallerNames.length > 0 && (
+                                <RowAction
+                                  title={t("games.gogInstallers.installersHeading")}
+                                  icon={<CloudDownloadIcon fontSize="small" />}
+                                  onClick={() => setUploadedInstallersOpen(true)}
+                                />
+                              )}
+                              <RowAction
+                                title={owned ? t("table.moveToWishlist") : t("table.moveToCollection")}
+                                icon={owned ? <FavoriteBorderIcon fontSize="small" /> : <CheckIcon fontSize="small" />}
+                                onClick={() => void handleMoveClick(item.id, item.status)}
+                              />
+                              <RowAction
+                                title={t("common.transfer")}
+                                icon={<DriveFileMoveIcon fontSize="small" />}
+                                onClick={() => handleTransferClick(item.id)}
+                              />
+                              <RowAction
+                                title={t("common.remove")}
+                                icon={<DeleteOutlineOutlinedIcon fontSize="small" />}
+                                onClick={() => handleRemove(item)}
+                              />
+                            </>
+                          }
                         />
-                      )}
-                      {item.roms.length > 0 && (
-                        <RowAction
-                          title={t("dialogs.libraryItem.romLabel")}
-                          icon={<CloudDownloadIcon fontSize="small" />}
-                          onClick={() => setRomsDownloadItem(item)}
-                        />
-                      )}
-                      {isUploadableItem(item) && uploadedInstallerNames.length > 0 && (
-                        <RowAction
-                          title={t("games.gogInstallers.installersHeading")}
-                          icon={<CloudDownloadIcon fontSize="small" />}
-                          onClick={() => setUploadedInstallersOpen(true)}
-                        />
-                      )}
-                      <RowAction
-                        title={owned ? t("table.moveToWishlist") : t("table.moveToCollection")}
-                        icon={owned ? <FavoriteBorderIcon fontSize="small" /> : <CheckIcon fontSize="small" />}
-                        onClick={() => void handleMoveClick(item.id, item.status)}
-                      />
-                      <RowAction
-                        title={t("common.transfer")}
-                        icon={<DriveFileMoveIcon fontSize="small" />}
-                        onClick={() => handleTransferClick(item.id)}
-                      />
-                      <RowAction
-                        title={t("common.remove")}
-                        icon={<DeleteOutlineOutlinedIcon fontSize="small" />}
-                        onClick={() => handleRemove(item)}
-                      />
-                    </>
-                  }
-                />
-              );
-            })}
-          </Panel>
+                      );
+                    })}
+                  </Panel>
+                </Box>
+              </Fragment>
+            )
+          )}
+          </>
         )}
 
         <LibraryItemDialog
@@ -536,7 +607,15 @@ const GameLibrarySection = ({
                   price: dialogItem.price ?? undefined,
                   targetPrice: dialogItem.targetPrice ?? undefined,
                   trackForSales: dialogItem.trackForSales,
-                  steelbook: dialogItem.steelbook,
+                  caseType: dialogItem.caseType,
+                  condition: dialogItem.condition ?? undefined,
+                  whereabouts: dialogItem.whereabouts,
+                  whereaboutsTo: dialogItem.whereaboutsTo,
+                  whereaboutsDate: dialogItem.whereaboutsDate,
+                  soldPrice: dialogItem.soldPrice,
+                  purchasedFrom: dialogItem.purchasedFrom ?? "",
+                  productCode: dialogItem.productCode ?? "",
+                  location: dialogItem.location ?? "",
                   notes: dialogItem.notes ?? "",
                   acquiredAt: dialogItem.acquiredAt ?? "",
                 }

@@ -50,6 +50,7 @@ describe("getNavDestinations", () => {
       hideAchievementsMenu: true,
       hideInsightsMenu: true,
     }).map((destination) => destination.to);
-    expect(filtered).toEqual(["/settings"]);
+    // Toys to Life has no hide-menu appearance setting, so it stays, like Settings.
+    expect(filtered).toEqual(["/toys-to-life", "/settings"]);
   });
 });

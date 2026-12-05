@@ -13,6 +13,18 @@ import type {
   SaveState,
 } from "./types";
 
+export interface CopyValues {
+  purchasedFrom: string[];
+  locations: string[];
+  // Who copies, devices and accessories were loaned, sold or traded to: the To box's suggestions.
+  whereaboutsTo: string[];
+}
+
+export async function listCopyValues(): Promise<CopyValues> {
+  const response = await apiClient.get<CopyValues>("/api/copy-values");
+  return response.data;
+}
+
 export async function listLibraryItems(gameId: number, status?: LibraryStatus): Promise<LibraryItem[]> {
   const response = await apiClient.get<LibraryItem[]>(`/api/games/${gameId}/library`, {
     params: status ? { status } : undefined,

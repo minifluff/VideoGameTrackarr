@@ -31,7 +31,29 @@
     "transfer": "Move to another game",
     "collapse": "Collapse",
     "expand": "Expand",
-    "all": "All"
+    "all": "All",
+    "condition": {
+      "like_new": "Like New",
+      "sealed": "Sealed",
+      "poor": "Poor",
+      "damaged": "Damaged",
+      "good": "Good",
+      "mint": "Mint",
+      "fair": "Fair",
+      "very_good": "Very Good"
+    },
+    "whereaboutsTo": {
+      "sold": "Sold to {{name}}",
+      "traded": "Traded to {{name}}",
+      "loaned": "Loaned to {{name}}"
+    },
+    "whereabouts": {
+      "in_collection": "In collection",
+      "lost": "Lost",
+      "loaned": "Loaned",
+      "sold": "Sold",
+      "traded": "Traded"
+    }
   },
   "errors": {
     "pageNotFoundTitle": "Page not found",
@@ -47,7 +69,9 @@
     "seriesNotFoundTitle": "Series not found",
     "collectionNotFoundTitle": "Collection not found",
     "eventNotFoundTitle": "Event not found",
-    "platformNotFoundTitle": "Platform not found"
+    "platformNotFoundTitle": "Platform not found",
+    "toyNotFoundTitle": "Pack not found",
+    "toysToLifeLineNotFoundTitle": "Toys to Life line not found"
   },
   "nav": {
     "groups": {
@@ -97,7 +121,11 @@
     "unlinkedGames": "Unlinked Games",
     "playing": "Playing",
     "wishlist": "Wishlist",
-    "gamesList": "Individual Games"
+    "gamesList": "Individual Games",
+    "toysToLife": "Toys to Life",
+    "legoDimensions": "LEGO Dimensions",
+    "disneyInfinity": "Disney Infinity",
+    "amiibo": "amiibo"
   },
   "achievements": {
     "notConfiguredTitle": "RetroAchievements isn't connected yet",
@@ -194,7 +222,6 @@
       "formatAbandonware": "Abandonware",
       "formatOther": "Other",
       "digitalStorefrontLabel": "Digital Storefront",
-      "steelbookLabel": "Steelbook",
       "editionLabel": "Edition",
       "editionHelperText": "Optional, e.g. \"Limited Edition\"",
       "priceLabel": "Purchase Price",
@@ -235,7 +262,18 @@
       "romUnsupportedPlatformNote": "ROMs aren't supported for {{platform}} — it can't be played in the browser, so ROM files can't be uploaded for it.",
       "romChoosePlatformNote": "Choose a platform to upload ROMs. Only platforms that can be played in the browser accept them.",
       "formatSubscription": "Subscription",
-      "acquiredAtLabel": "Acquired date"
+      "acquiredAtLabel": "Acquired date",
+      "productCodeLabel": "Product code",
+      "textTooLong": "At most {{max}} characters",
+      "locationLabel": "Location",
+      "locationHelperText": "Optional, e.g. \"Shelf B\"",
+      "purchasedFromLabel": "Purchased from",
+      "productCodeHelperText": "Optional, e.g. \"BLES-01234\", printed on the spine or disc",
+      "purchasedFromHelperText": "Optional, e.g. \"Humble Bundle\"",
+      "caseTypeLabel": "Case",
+      "conditionLabel": "Condition",
+      "conditionHelperText": "How the copy has held up",
+      "caseTypeHelperText": "Which case the copy came in"
     },
     "manageTags": {
       "title": "Tags",
@@ -278,6 +316,23 @@
       "submitButton_one": "Add {{count}} game",
       "submitButton_other": "Add {{count}} games",
       "startError": "Error starting the bulk import. Please try again."
+    },
+    "whereabouts": {
+      "toLabel": {
+        "sold": "Sold to",
+        "loaned": "Loaned to",
+        "traded": "Traded to"
+      },
+      "label": "Whereabouts",
+      "dateLabel": {
+        "loaned": "Loaned on",
+        "lost": "Lost on",
+        "traded": "Traded on",
+        "sold": "Sold on"
+      },
+      "helperText": "Where the copy is now",
+      "soldPriceLabel": "Sold for",
+      "toHelperText": "A person or store"
     }
   },
   "restore": {
@@ -1148,7 +1203,13 @@
       "timeToBeatBetween": "{{min}}–{{max}} h",
       "timeToBeatOver": "{{min}} h or more",
       "ratingLabel": "Rating",
-      "ratingOption": "{{min}}+ / 10"
+      "ratingOption": "{{min}}+ / 10",
+      "locationLabel": "Location",
+      "purchasedFromChip": "Purchased from: {{value}}",
+      "purchasedFromLabel": "Purchased from",
+      "locationChip": "Location: {{value}}",
+      "whereaboutsLabel": "Whereabouts",
+      "conditionLabel": "Condition"
     },
     "card": {
       "playStatusNotStarted": "Not started",
@@ -1389,7 +1450,6 @@
       "platformColumn": "Platform",
       "formatStorefrontColumn": "Format & Storefront",
       "editionColumn": "Edition",
-      "steelbookColumn": "Steelbook",
       "moveColumn": "Move",
       "collectionPhrase": "collection",
       "wishlistPhrase": "wishlist",
@@ -1430,7 +1490,21 @@
       "onSaleLine": "On sale: {{price}} at {{shop}} (-{{cut}}%)",
       "formatSubscription": "Subscription",
       "romsDownloadTitle": "ROMs — {{name}}",
-      "romsDownloadDescription": "Download the ROM files stored on this server."
+      "romsDownloadDescription": "Download the ROM files stored on this server.",
+      "productCodeLabel": "Product code",
+      "locationLabel": "Location",
+      "purchasedFromLabel": "Purchased from",
+      "caseTypeShort": {
+        "standard": "Standard case",
+        "standard_and_steelbook": "+ Steelbook",
+        "steelbook": "Steelbook"
+      },
+      "goneGroup": "No longer in collection",
+      "caseType": {
+        "standard": "Standard case",
+        "standard_and_steelbook": "Standard case + separate Steelbook",
+        "steelbook": "Steelbook"
+      }
     },
     "stats": {
       "playStatusNotSet": "Not set",
@@ -1639,6 +1713,16 @@
         "uploadIcon": "Upload custom icon",
         "replaceIcon": "Replace custom icon"
       }
+    },
+    "rating": {
+      "title": "Your Rating",
+      "clear": "Clear",
+      "starsLabel_one": "{{count}} star",
+      "starsLabel_other": "{{count}} stars",
+      "saveErrorToast": "Couldn't save your rating. Please try again."
+    },
+    "detail": {
+      "aboutTitle": "About"
     }
   },
   "events": {
@@ -2589,6 +2673,106 @@
       "tryAgain": "Try again",
       "fileMissing": "This file isn't on the server any more.",
       "replace": "Replace file"
+    }
+  },
+  "toysToLife": {
+    "packCount_one": "{{count}} pack",
+    "packCount_other": "{{count}} packs",
+    "collectionSummary": "{{owned}} owned · {{wishlist}} wishlisted",
+    "columnPacks": "Packs",
+    "columnOwned": "Owned",
+    "columnWishlisted": "Wishlisted",
+    "columnSetNumber": "Set number",
+    "columnPackType": "Pack type",
+    "columnFranchise": "Franchise",
+    "columnSeries": "Series",
+    "columnStatus": "Status",
+    "statusOwned": "Owned",
+    "statusWishlist": "Wishlisted",
+    "statusNotOwned": "Not owned",
+    "filterPackType": "Pack type",
+    "filterGame": "Game",
+    "filterSeries": "Series",
+    "allPacks": "All packs",
+    "allOfLine": "All {{line}}",
+    "showAll": "Show all {{count}}",
+    "showFewer": "Show fewer",
+    "packTypes": {
+      "starterPack": "Starter Pack",
+      "levelPack": "Level Pack",
+      "teamPack": "Team Pack",
+      "funPack": "Fun Pack",
+      "storyPack": "Story Pack",
+      "polybag": "Polybag / Promo",
+      "playSetPack": "Play Set Pack",
+      "toyBoxPack": "Toy Box Pack",
+      "figurePack": "Figure Pack",
+      "powerDiscPack": "Power Disc Pack",
+      "playSet": "Play Set",
+      "toyBoxGame": "Toy Box Game",
+      "figure": "Figure",
+      "crystalFigure": "Crystal Figure",
+      "lightFxFigure": "Light FX Figure",
+      "powerDiscRound": "Power Disc (Round)",
+      "powerDiscHexagonal": "Power Disc (Hexagonal)",
+      "exclusivePromo": "Exclusive / Promo",
+      "card": "Card",
+      "yarn": "Yarn",
+      "band": "Band",
+      "block": "Block"
+    },
+    "linesPage": {
+      "emptyMessage": "No Toys to Life lines yet.",
+      "searchLabel": "Search lines",
+      "searchPlaceholder": "Enter line name",
+      "count_one": "{{count}} line",
+      "count_other": "{{count}} lines"
+    },
+    "linePage": {
+      "emptyMessage": "No packs in this line yet.",
+      "searchLabel": "Search packs",
+      "searchPlaceholder": "Name, set number or figure"
+    },
+    "pack": {
+      "toyOf": "Toy to Life of {{name}}",
+      "releaseDatesTitle": "Release Dates",
+      "noReleaseDates": "No release date known.",
+      "setNumberLabel": "Set number",
+      "seriesLabel": "Series",
+      "packTypeLabel": "Pack type",
+      "franchiseLabel": "Franchise",
+      "minifiguresLabel": "Minifigures",
+      "contentsLabel": "Contents",
+      "modelNumberLabel": "Model number",
+      "amiiboIdLabel": "amiibo ID",
+      "platformLabel": "Platform",
+      "worksWithTitle": "Works with",
+      "worksWithEmpty": "No games known for this amiibo.",
+      "manualLabel": "Manual"
+    },
+    "collection": {
+      "title": "Your Collection",
+      "addPack": "Add Pack",
+      "empty": "Not in your collection or wishlist yet.",
+      "noPrice": "No price",
+      "addTitle_collection": "Add to your collection",
+      "addTitle_wishlist": "Add to your wishlist",
+      "editTitle_collection": "Edit in your collection",
+      "editTitle_wishlist": "Edit in your wishlist",
+      "priceLabel": "Price",
+      "notesLabel": "Notes",
+      "notesPlaceholder": "Sealed, opened, missing a piece…",
+      "add": "Add",
+      "save": "Save",
+      "addedToast": "Added to your {{phrase}}",
+      "updatedToast": "Updated in your {{phrase}}",
+      "movedToast": "Moved to your {{phrase}}",
+      "removedToast": "Removed from your {{phrase}}",
+      "saveErrorToast": "Couldn't save that. Please try again."
+    },
+    "notices": {
+      "disneyInfinity": "Disney Infinity and its characters are trademarks of Disney. This app is not affiliated with or endorsed by Disney.",
+      "amiibo": "amiibo and the characters shown are trademarks of Nintendo and their respective owners. This app is not affiliated with or endorsed by Nintendo."
     }
   }
 }

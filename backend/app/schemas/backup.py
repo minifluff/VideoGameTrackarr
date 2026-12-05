@@ -97,6 +97,22 @@ class BackupLibraryItem(_BackupRow):
     edition: str | None = None
     acquired_at: str | None = None
     notes: str | None = None
+    # Kept so a file that carries it still restores its case type (see _restored_case_type);
+    # new backups write case_type instead.
+    steelbook: bool = False
+    purchased_from: str | None = None
+    product_code: str | None = None
+    location: str | None = None
+    # standard, steelbook or standard_and_steelbook. Missing means an older file, which
+    # falls back to the steelbook flag above.
+    case_type: str | None = None
+    # sealed, mint, like_new, very_good, good, fair, poor or damaged; None is not set.
+    condition: str | None = None
+    # Where an owned copy is, and its details. Missing means in the collection.
+    whereabouts: str | None = None
+    whereabouts_to: str | None = None
+    whereabouts_date: str | None = None
+    sold_price: float | None = None
 
 
 class BackupGameProgress(_BackupRow):
@@ -150,6 +166,27 @@ class BackupGuide(_BackupRow):
 class BackupGameTag(_BackupRow):
     game_id: int
     tag_id: int
+
+
+class BackupToysToLifeCopy(_BackupRow):
+    status: str
+    price: float | None = None
+    notes: str | None = None
+
+
+class BackupToysToLifeItem(_BackupRow):
+    """Your own state on one Toys-to-Life pack. The packs themselves are seeded reference
+    data, so a row goes by (line, set_number) rather than an id — the same pack has the
+    same key on every install. Older backups have no toys_to_life section at all; a restore
+    of one re-derives the packs' state from the add-on rows instead (see
+    toys_to_life_adoption)."""
+
+    line: str
+    set_number: str
+    copies: list[BackupToysToLifeCopy] = []
+    rating: int | None = None
+    notes: list[str] = []
+    tag_ids: list[int] = []
 
 
 class BackupManufacturer(_BackupRow):
@@ -224,6 +261,11 @@ class BackupUserHardware(_BackupRow):
     purchase_price: float | None = None
     serial_number: str | None = None
     notes: str | None = None
+    # Where an owned copy is, and its details. Missing means in the collection.
+    whereabouts: str | None = None
+    whereabouts_to: str | None = None
+    whereabouts_date: str | None = None
+    sold_price: float | None = None
 
 
 class BackupUserAccessory(_BackupRow):
@@ -234,6 +276,11 @@ class BackupUserAccessory(_BackupRow):
     purchase_price: float | None = None
     serial_number: str | None = None
     notes: str | None = None
+    # Where an owned copy is, and its details. Missing means in the collection.
+    whereabouts: str | None = None
+    whereabouts_to: str | None = None
+    whereabouts_date: str | None = None
+    sold_price: float | None = None
 
 
 class BackupRomFile(_BackupRow):
@@ -291,6 +338,7 @@ class BackupPayload(_BackupRow):
     play_sessions: list[BackupPlaySession] = []
     notes: list[BackupNote] = []
     game_tags: list[BackupGameTag] = []
+    toys_to_life: list[BackupToysToLifeItem] = []
     # Guides & Cheats entries, links and files alike (files only in a full-backup .zip).
     guides: list[BackupGuide] = []
     manufacturers: list[BackupManufacturer] = []

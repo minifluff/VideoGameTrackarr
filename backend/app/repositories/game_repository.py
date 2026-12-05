@@ -28,6 +28,8 @@ from app.models.catalog import (
 from app.models.epic import EpicLibraryEntry
 from app.models.gog import GogLibraryEntry, GogWishlistEntry
 from app.models.library import (
+    CaseType,
+    CopyCondition,
     GameGuide,
     GameProgress,
     GameTag,
@@ -39,9 +41,12 @@ from app.models.library import (
     PlayStatus,
     RomFile,
     RomSaveState,
+    Whereabouts,
+    in_collection,
 )
 from app.models.playnite import PlayniteLibraryEntry
 from app.models.steam import SteamLibraryEntry, SteamWishlistEntry
+from app.repositories import toys_to_life_repository
 from app.services import guide_service
 
 # Repositories only add/flush/delete — they never commit. The service (or script) that
@@ -93,7 +98,9 @@ def platform_copy_exists(
 
 
 def _owned_exists(game_id_column: ColumnElement[int]) -> ColumnElement[bool]:
-    return exists().where(LibraryItem.game_id == game_id_column, LibraryItem.status == LibraryStatus.OWNED)
+    # A game is owned while a copy is in the collection or on loan: sold, traded and lost copies
+    # are history.
+    return exists().where(LibraryItem.game_id == game_id_column, in_collection(LibraryItem))
 
 
 def _wishlisted_exists(game_id_column: ColumnElement[int]) -> ColumnElement[bool]:
@@ -328,7 +335,7 @@ def _effective_date_added_epoch(now: datetime | None = None) -> ColumnElement[in
         select(func.max(cast(func.strftime("%s", LibraryItem.acquired_at), Integer)))
         .where(
             LibraryItem.game_id == Game.id,
-            LibraryItem.status == LibraryStatus.OWNED,
+            in_collection(LibraryItem),
             LibraryItem.acquired_at.is_not(None),
         )
         .scalar_subquery()
@@ -498,6 +505,36 @@ def _play_status_clause(statuses: list[PlayStatus]) -> ColumnElement[bool]:
         clauses.append(~exists().where(GameProgress.game_id == Game.id, GameProgress.play_status != PlayStatus.NONE))
     return or_(*clauses)
 
+def _condition_clause(conditions: list[CopyCondition]) -> ColumnElement[bool]:
+    """Any *physical* copy in one of these conditions, like the format filter. Copies with no
+    condition set never match."""
+    return exists().where(
+        LibraryItem.game_id == Game.id,
+        LibraryItem.format == MediaFormat.PHYSICAL,
+        LibraryItem.condition.in_(conditions),
+    )
+
+
+def _whereabouts_clause(values: list[Whereabouts]) -> ColumnElement[bool]:
+    """Any *owned* copy with one of these whereabouts. Wishlist copies never match."""
+    return exists().where(
+        LibraryItem.game_id == Game.id,
+        LibraryItem.status == LibraryStatus.OWNED,
+        LibraryItem.whereabouts.in_(values),
+    )
+
+
+def _copy_text_clause(column: Any, values: list[str]) -> ColumnElement[bool]:
+    """Purchased from / Location: any copy still in the collection with one of these values.
+    The fields are owned-only in the copy form, so a value left on a copy moved to the
+    wishlist doesn't count, and nor does a sold, traded or lost copy."""
+    return exists().where(
+        LibraryItem.game_id == Game.id,
+        in_collection(LibraryItem),
+        column.in_(values),
+    )
+
+
 def _apply_optional_game_filters(
     stmt: Select[Any],
     *,
@@ -528,10 +565,22 @@ def _apply_optional_game_filters(
     storefronts: list[str] | None = None,
     storefront_exclude: bool = False,
     storefront_match_all: bool = False,
+    purchased_from: list[str] | None = None,
+    purchased_from_exclude: bool = False,
+    purchased_from_match_all: bool = False,
+    locations: list[str] | None = None,
+    location_exclude: bool = False,
+    location_match_all: bool = False,
     play_statuses: list[PlayStatus] | None = None,
     play_status_exclude: bool = False,
     play_status_match_all: bool = False,
     steelbook_only: bool = False,
+    conditions: list[CopyCondition] | None = None,
+    condition_exclude: bool = False,
+    condition_match_all: bool = False,
+    whereabouts: list[Whereabouts] | None = None,
+    whereabouts_exclude: bool = False,
+    whereabouts_match_all: bool = False,
     unlinked_only: bool = False,
     hide_with_cover_art: bool = False,
     platform_scopes: list[str] | None = None,
@@ -635,13 +684,36 @@ def _apply_optional_game_filters(
             storefront_match_all,
         )
         stmt = stmt.where(_maybe_negate(clause, storefront_exclude))
+    if purchased_from:
+        clause = _match_values(
+            lambda values: _copy_text_clause(LibraryItem.purchased_from, values),
+            purchased_from,
+            purchased_from_match_all,
+        )
+        stmt = stmt.where(_maybe_negate(clause, purchased_from_exclude))
+    if locations:
+        clause = _match_values(
+            lambda values: _copy_text_clause(LibraryItem.location, values),
+            locations,
+            location_match_all,
+        )
+        stmt = stmt.where(_maybe_negate(clause, location_exclude))
     if play_statuses:
         clause = _match_values(_play_status_clause, play_statuses, play_status_match_all)
         stmt = stmt.where(_maybe_negate(clause, play_status_exclude))
     if steelbook_only:
         # A plain presence check, unlike the list-based filters above — no Exclude toggle,
-        # since "not a Steelbook" isn't a meaningful thing to filter for on its own.
-        stmt = stmt.where(exists().where(LibraryItem.game_id == Game.id, LibraryItem.steelbook.is_(True)))
+        # since "not a Steelbook" isn't a meaningful thing to filter for on its own. A copy
+        # that came with a standard case and a separate Steelbook counts.
+        stmt = stmt.where(
+            exists().where(LibraryItem.game_id == Game.id, LibraryItem.case_type != CaseType.STANDARD)
+        )
+    if conditions:
+        clause = _match_values(_condition_clause, conditions, condition_match_all)
+        stmt = stmt.where(_maybe_negate(clause, condition_exclude))
+    if whereabouts:
+        clause = _match_values(_whereabouts_clause, whereabouts, whereabouts_match_all)
+        stmt = stmt.where(_maybe_negate(clause, whereabouts_exclude))
     if unlinked_only:
         stmt = stmt.where(Game.igdb_id.is_(None))
     if hide_with_cover_art:
@@ -715,6 +787,18 @@ def list_top_level_games(
     play_status_exclude: bool = False,
     play_status_match_all: bool = False,
     steelbook_only: bool = False,
+    purchased_from: list[str] | None = None,
+    purchased_from_exclude: bool = False,
+    purchased_from_match_all: bool = False,
+    locations: list[str] | None = None,
+    location_exclude: bool = False,
+    location_match_all: bool = False,
+    conditions: list[CopyCondition] | None = None,
+    condition_exclude: bool = False,
+    condition_match_all: bool = False,
+    whereabouts: list[Whereabouts] | None = None,
+    whereabouts_exclude: bool = False,
+    whereabouts_match_all: bool = False,
     unlinked_only: bool = False,
     hide_with_cover_art: bool = False,
     platform_scopes: list[str] | None = None,
@@ -801,6 +885,18 @@ def list_top_level_games(
         play_status_exclude=play_status_exclude,
         play_status_match_all=play_status_match_all,
         steelbook_only=steelbook_only,
+        purchased_from=purchased_from,
+        purchased_from_exclude=purchased_from_exclude,
+        purchased_from_match_all=purchased_from_match_all,
+        locations=locations,
+        location_exclude=location_exclude,
+        location_match_all=location_match_all,
+        conditions=conditions,
+        condition_exclude=condition_exclude,
+        condition_match_all=condition_match_all,
+        whereabouts=whereabouts,
+        whereabouts_exclude=whereabouts_exclude,
+        whereabouts_match_all=whereabouts_match_all,
         unlinked_only=unlinked_only,
         hide_with_cover_art=hide_with_cover_art,
         platform_scopes=platform_scopes,
@@ -895,6 +991,12 @@ def get_game_by_igdb_id(db: Session, igdb_id: int) -> Game | None:
     return db.scalars(select(Game).where(Game.igdb_id == igdb_id)).first()
 
 
+def games_by_igdb_ids(db: Session, igdb_ids: list[int]) -> dict[int, Game]:
+    if not igdb_ids:
+        return {}
+    return {game.igdb_id: game for game in db.scalars(select(Game).where(Game.igdb_id.in_(igdb_ids)))}
+
+
 def list_igdb_linked_games(db: Session) -> list[tuple[int, str]]:
     """(id, name) pairs for every game with an igdb_id — the set a bulk resync job (see
     app/services/resync_collections_job.py) iterates. Manually-added games have no igdb_id
@@ -976,7 +1078,8 @@ def list_addons(db: Session, parent_game_id: int) -> list[GameWithStatus]:
             _play_status_subquery(Game.id),
             _rating_subquery(Game.id),
         )
-        .where(Game.parent_game_id == parent_game_id)
+        # A Toys-to-Life pack has its own page; its IGDB add-on row stays hidden.
+        .where(Game.parent_game_id == parent_game_id, ~toys_to_life_repository.is_toy_pack(Game.igdb_id))
         .order_by(Game.name)
     )
     return [_row_to_game_with_status(row) for row in db.execute(stmt)]

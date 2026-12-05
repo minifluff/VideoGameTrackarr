@@ -10,7 +10,15 @@ from sqlalchemy.orm import Session, aliased
 from app.core.identifiers import extract_uuid
 from app.core.search_keys import alternative_names_from_igdb
 from app.models.catalog import CompanyRole, Game, GameCategory, IgdbReleaseRegion, Platform
-from app.models.library import GameProgress, LibraryItem, LibraryStatus, MediaFormat, PlayStatus
+from app.models.library import (
+    CopyCondition,
+    GameProgress,
+    LibraryItem,
+    MediaFormat,
+    PlayStatus,
+    Whereabouts,
+    in_collection,
+)
 from app.repositories import (
     collection_repository,
     company_repository,
@@ -19,6 +27,7 @@ from app.repositories import (
     game_repository,
     genre_repository,
     platform_repository,
+    toys_to_life_repository,
 )
 from app.repositories.game_repository import (
     GameWithStatus,
@@ -89,7 +98,7 @@ def list_bookshelf_entries(db: Session, *, public: bool = False) -> list[Bookshe
         select(LibraryItem, Game, Platform)
         .join(Game, LibraryItem.game_id == Game.id)
         .join(Platform, LibraryItem.platform_id == Platform.id)
-        .where(LibraryItem.status == LibraryStatus.OWNED, LibraryItem.platform_id.is_not(None))
+        .where(in_collection(LibraryItem), LibraryItem.platform_id.is_not(None))
     )
     if public:
         query = query.where(Game.hide_from_public.is_(False))
@@ -178,6 +187,18 @@ def search_local_games(
     play_status_exclude: bool = False,
     play_status_match_all: bool = False,
     steelbook_only: bool = False,
+    purchased_from: list[str] | None = None,
+    purchased_from_exclude: bool = False,
+    purchased_from_match_all: bool = False,
+    locations: list[str] | None = None,
+    location_exclude: bool = False,
+    location_match_all: bool = False,
+    conditions: list[CopyCondition] | None = None,
+    condition_exclude: bool = False,
+    condition_match_all: bool = False,
+    whereabouts: list[Whereabouts] | None = None,
+    whereabouts_exclude: bool = False,
+    whereabouts_match_all: bool = False,
     unlinked_only: bool = False,
     hide_with_cover_art: bool = False,
     platform_scopes: list[str] | None = None,
@@ -230,6 +251,18 @@ def search_local_games(
         play_status_exclude=play_status_exclude,
         play_status_match_all=play_status_match_all,
         steelbook_only=steelbook_only,
+        purchased_from=purchased_from,
+        purchased_from_exclude=purchased_from_exclude,
+        purchased_from_match_all=purchased_from_match_all,
+        locations=locations,
+        location_exclude=location_exclude,
+        location_match_all=location_match_all,
+        conditions=conditions,
+        condition_exclude=condition_exclude,
+        condition_match_all=condition_match_all,
+        whereabouts=whereabouts,
+        whereabouts_exclude=whereabouts_exclude,
+        whereabouts_match_all=whereabouts_match_all,
         unlinked_only=unlinked_only,
         hide_with_cover_art=hide_with_cover_art,
         platform_scopes=platform_scopes,
@@ -480,7 +513,12 @@ async def import_game_from_igdb(
         addon["time_to_beat_data"] = time_to_beat_by_id.get(addon["id"])
 
     game = _upsert_from_igdb_payload(db, igdb_games[0], scope=scope, auto_discovered=auto_discovered)
+    # IGDB lists Toys-to-Life packs (LEGO Dimensions' Fun Packs, ...) as add-ons too; they have
+    # their own pages, so they aren't imported as add-ons as well.
+    pack_ids = toys_to_life_repository.pack_igdb_ids(db)
     for addon in addons:
+        if addon.get("id") in pack_ids:
+            continue
         _upsert_from_igdb_payload(
             db, addon, candidate_parent_id=game.id, scope=scope, auto_discovered=auto_discovered
         )

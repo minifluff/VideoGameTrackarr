@@ -16,6 +16,7 @@ import { CONDITION_LABELS, RATING_BOARD_LABELS } from "../utils/hardwareLabels";
 import { hardwareIdentifier } from "../utils/identifiers";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import AutocompleteSelect from "./AutocompleteSelect";
+import WhereaboutsFields, { EMPTY_WHEREABOUTS, whereaboutsInput, type WhereaboutsValue } from "./WhereaboutsFields";
 import DevicePredefinedFields, { type DevicePredefinedValues } from "./DevicePredefinedFields";
 import FreeSoloLookupField from "./FreeSoloLookupField";
 
@@ -67,6 +68,7 @@ const AddDeviceForm = () => {
   const [price, setPrice] = useState("");
   const [status, setStatus] = useState<LibraryStatus>("owned");
   const [condition, setCondition] = useState<HardwareCondition | null>(null);
+  const [whereaboutsValue, setWhereaboutsValue] = useState<WhereaboutsValue>(EMPTY_WHEREABOUTS);
   const [notes, setNotes] = useState("");
 
   const STATUS_OPTIONS: StatusOption[] = [
@@ -111,6 +113,7 @@ const AddDeviceForm = () => {
         ownership: {
           status,
           condition,
+          ...(status === "owned" ? whereaboutsInput(whereaboutsValue) : {}),
           serialNumber: serialNumber.trim() || null,
           purchasePrice: price.trim() ? Number(price) : null,
           notes: notes.trim() || null,
@@ -255,6 +258,14 @@ const AddDeviceForm = () => {
         ) : (
           <Grid size={{ xs: 12, sm: 6 }} />
         )}
+        {status === "owned" ? (
+          <Grid size={12}>
+            <WhereaboutsFields
+              value={whereaboutsValue}
+              onChange={(patch) => setWhereaboutsValue((current) => ({ ...current, ...patch }))}
+            />
+          </Grid>
+        ) : null}
         <Grid size={12}>
           <TextField
             label={t("hardware.deviceForm.notesLabel")}

@@ -58,6 +58,10 @@ describe("resolveFilterLayout", () => {
       "collections",
       "franchises",
       "steelbookOnly",
+      "condition",
+      "whereabouts",
+      "purchasedFrom",
+      "location",
     ]);
   });
 });

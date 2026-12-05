@@ -20,6 +20,7 @@ import { CONDITION_LABELS, RATING_BOARD_LABELS } from "../utils/hardwareLabels";
 import { hardwareIdentifier } from "../utils/identifiers";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import AutocompleteSelect from "./AutocompleteSelect";
+import WhereaboutsFields, { EMPTY_WHEREABOUTS, whereaboutsInput, whereaboutsValueOf, type WhereaboutsValue } from "./WhereaboutsFields";
 import FreeSoloLookupField from "./FreeSoloLookupField";
 
 interface StatusOption {
@@ -70,6 +71,7 @@ const EditDeviceForm = ({ device, primaryOwnership }: EditDeviceFormProps) => {
   const [price, setPrice] = useState(primaryOwnership?.purchasePrice != null ? String(primaryOwnership.purchasePrice) : "");
   const [status, setStatus] = useState<LibraryStatus>(primaryOwnership?.status ?? "owned");
   const [condition, setCondition] = useState<HardwareCondition | null>(primaryOwnership?.condition ?? null);
+  const [whereaboutsValue, setWhereaboutsValue] = useState<WhereaboutsValue>(primaryOwnership ? whereaboutsValueOf(primaryOwnership) : EMPTY_WHEREABOUTS);
   const [notes, setNotes] = useState(primaryOwnership?.notes ?? "");
 
   const isSubmitting = updateDevice.isPending || addUserDevice.isPending || updateUserDevice.isPending;
@@ -101,6 +103,7 @@ const EditDeviceForm = ({ device, primaryOwnership }: EditDeviceFormProps) => {
       const ownershipInput = {
         status,
         condition,
+        ...(status === "owned" ? whereaboutsInput(whereaboutsValue) : {}),
         serialNumber: serialNumber.trim() || null,
         purchasePrice: price.trim() ? Number(price) : null,
         notes: notes.trim() || null,
@@ -260,6 +263,14 @@ const EditDeviceForm = ({ device, primaryOwnership }: EditDeviceFormProps) => {
         ) : (
           <Grid size={{ xs: 12, sm: 6 }} />
         )}
+        {status === "owned" ? (
+          <Grid size={12}>
+            <WhereaboutsFields
+              value={whereaboutsValue}
+              onChange={(patch) => setWhereaboutsValue((current) => ({ ...current, ...patch }))}
+            />
+          </Grid>
+        ) : null}
         <Grid size={12}>
           <TextField
             label={t("hardware.deviceForm.notesLabel")}

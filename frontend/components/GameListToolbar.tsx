@@ -56,6 +56,7 @@ import { toast } from "react-toastify";
 import { TOAST_OPTIONS } from "../utils/toastOptions";
 import type {
   CatalogRefSummary,
+  CopyCondition,
   GameCategory,
   GameSortOption,
   GenreResponse,
@@ -63,7 +64,10 @@ import type {
   PlayStatus,
   ReleaseStatus,
   Tag,
+  Whereabouts,
 } from "../api/types";
+import { CONDITIONS, conditionLabelKey } from "../utils/conditions";
+import { WHEREABOUTS, whereaboutsLabelKey } from "../utils/whereabouts";
 import {
   GAME_SORT_FIELDS,
   gameSortDirection,
@@ -113,6 +117,28 @@ const PLAY_STATUS_OPTIONS: PlayStatusOption[] = [
   { value: "completed", labelKey: "progress.statusOptions.completed" },
   { value: "abandoned", labelKey: "progress.statusOptions.abandoned" },
 ];
+
+interface ConditionOption {
+  value: CopyCondition;
+  labelKey: string;
+}
+
+// A physical copy's condition, best first — the scale shared with hardware
+// (utils/conditions.ts mirrors the backend's CopyCondition).
+export const CONDITION_OPTIONS: ConditionOption[] = CONDITIONS.map((value) => ({
+  value,
+  labelKey: conditionLabelKey(value),
+}));
+
+interface WhereaboutsOption {
+  value: Whereabouts;
+  labelKey: string;
+}
+
+export const WHEREABOUTS_OPTIONS: WhereaboutsOption[] = WHEREABOUTS.map((value) => ({
+  value,
+  labelKey: whereaboutsLabelKey(value),
+}));
 
 interface GameTypeOption {
   value: GameCategory;
@@ -388,6 +414,28 @@ interface GameListToolbarProps {
   // Steelbooks" state worth a second control for a single boolean.
   steelbookOnly?: boolean;
   onSteelbookOnlyChange?: (value: boolean) => void;
+  // Optional like steelbookOnly — only pages whose copies can carry these pass them
+  // (Games list, Collection/Series detail); the Missing Addons page doesn't, since an
+  // unowned addon has no copy to describe. Options for Purchased from / Location are
+  // the values in use on owned copies (GET /api/copy-values via the caller).
+  conditions?: CopyCondition[];
+  onConditionsChange?: (value: CopyCondition[]) => void;
+  conditionExclude?: boolean;
+  onConditionExcludeChange?: (value: boolean) => void;
+  whereabouts?: Whereabouts[];
+  onWhereaboutsChange?: (value: Whereabouts[]) => void;
+  whereaboutsExclude?: boolean;
+  onWhereaboutsExcludeChange?: (value: boolean) => void;
+  purchasedFromOptions?: string[];
+  purchasedFrom?: string[];
+  onPurchasedFromChange?: (value: string[]) => void;
+  purchasedFromExclude?: boolean;
+  onPurchasedFromExcludeChange?: (value: boolean) => void;
+  locationOptions?: string[];
+  locations?: string[];
+  onLocationsChange?: (value: string[]) => void;
+  locationExclude?: boolean;
+  onLocationExcludeChange?: (value: boolean) => void;
   playStatuses: PlayStatus[];
   onPlayStatusesChange: (value: PlayStatus[]) => void;
   playStatusExclude: boolean;
@@ -512,6 +560,24 @@ const GameListToolbar = ({
   onStorefrontExcludeChange,
   steelbookOnly,
   onSteelbookOnlyChange,
+  conditions = [],
+  onConditionsChange,
+  conditionExclude = false,
+  onConditionExcludeChange,
+  whereabouts = [],
+  onWhereaboutsChange,
+  whereaboutsExclude = false,
+  onWhereaboutsExcludeChange,
+  purchasedFromOptions = [],
+  purchasedFrom = [],
+  onPurchasedFromChange,
+  purchasedFromExclude = false,
+  onPurchasedFromExcludeChange,
+  locationOptions = [],
+  locations = [],
+  onLocationsChange,
+  locationExclude = false,
+  onLocationExcludeChange,
   playStatuses,
   onPlayStatusesChange,
   playStatusExclude,
@@ -554,6 +620,10 @@ const GameListToolbar = ({
   const selectedPlayStatuses = PLAY_STATUS_OPTIONS.filter((option) =>
     playStatuses.includes(option.value)
   );
+  const selectedConditions = CONDITION_OPTIONS.filter((option) => conditions.includes(option.value));
+  const selectedWhereabouts = WHEREABOUTS_OPTIONS.filter((option) =>
+    whereabouts.includes(option.value)
+  );
   const matchAllProps = (field: MatchAllField) => ({
     matchAll: Boolean(matchAll[field]),
     onMatchAllChange: (value: boolean) => onMatchAllChange({ ...matchAll, [field]: value }),
@@ -579,7 +649,11 @@ const GameListToolbar = ({
     (coopOnly ? 1 : 0) +
     (timeToBeat !== null ? 1 : 0) +
     (ratingMin !== null ? 1 : 0) +
-    (steelbookOnly ? 1 : 0);
+    (steelbookOnly ? 1 : 0) +
+    conditions.length +
+    whereabouts.length +
+    purchasedFrom.length +
+    locations.length;
   const hasActiveFilters = activeFilterCount > 0;
   // Icon-only Sort button, so its tooltip carries the current sort instead of a
   // generic label — otherwise there's no way to tell what the list is sorted by
@@ -1052,6 +1126,102 @@ const GameListToolbar = ({
         </Grid>
       ) : null
     ),
+    condition: (
+      onConditionsChange && onConditionExcludeChange ? (
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <Stack spacing={0.5}>
+            <AutocompleteMultiSelect<ConditionOption>
+              label={t("games.listToolbar.conditionLabel")}
+              options={CONDITION_OPTIONS}
+              value={selectedConditions}
+              onChange={(newValue) => onConditionsChange(newValue.map((option) => option.value))}
+              getOptionLabel={(option) => t(option.labelKey)}
+              isOptionEqualToValue={(option, val) => option.value === val.value}
+              placeholder={allPlaceholder}
+              fullWidth
+            />
+            <FilterFieldOptions
+              selectedCount={conditions.length}
+              exclude={conditionExclude}
+              onExcludeChange={onConditionExcludeChange}
+              {...matchAllProps("condition")}
+            />
+          </Stack>
+        </Grid>
+      ) : null
+    ),
+    whereabouts: (
+      onWhereaboutsChange && onWhereaboutsExcludeChange ? (
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <Stack spacing={0.5}>
+            <AutocompleteMultiSelect<WhereaboutsOption>
+              label={t("games.listToolbar.whereaboutsLabel")}
+              options={WHEREABOUTS_OPTIONS}
+              value={selectedWhereabouts}
+              onChange={(newValue) => onWhereaboutsChange(newValue.map((option) => option.value))}
+              getOptionLabel={(option) => t(option.labelKey)}
+              isOptionEqualToValue={(option, val) => option.value === val.value}
+              placeholder={allPlaceholder}
+              fullWidth
+            />
+            <FilterFieldOptions
+              selectedCount={whereabouts.length}
+              exclude={whereaboutsExclude}
+              onExcludeChange={onWhereaboutsExcludeChange}
+              {...matchAllProps("whereabouts")}
+            />
+          </Stack>
+        </Grid>
+      ) : null
+    ),
+    purchasedFrom: (
+      onPurchasedFromChange && onPurchasedFromExcludeChange ? (
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <Stack spacing={0.5}>
+            <AutocompleteMultiSelect<string>
+              label={t("games.listToolbar.purchasedFromLabel")}
+              options={purchasedFromOptions}
+              value={purchasedFrom}
+              onChange={onPurchasedFromChange}
+              getOptionLabel={(option) => option}
+              isOptionEqualToValue={(option, val) => option === val}
+              placeholder={allPlaceholder}
+              fullWidth
+            />
+            <FilterFieldOptions
+              selectedCount={purchasedFrom.length}
+              exclude={purchasedFromExclude}
+              onExcludeChange={onPurchasedFromExcludeChange}
+              {...matchAllProps("purchasedFrom")}
+            />
+          </Stack>
+        </Grid>
+      ) : null
+    ),
+    location: (
+      onLocationsChange && onLocationExcludeChange ? (
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <Stack spacing={0.5}>
+            <AutocompleteMultiSelect<string>
+              label={t("games.listToolbar.locationLabel")}
+              options={locationOptions}
+              value={locations}
+              onChange={onLocationsChange}
+              getOptionLabel={(option) => option}
+              isOptionEqualToValue={(option, val) => option === val}
+              placeholder={allPlaceholder}
+              fullWidth
+            />
+            <FilterFieldOptions
+              selectedCount={locations.length}
+              exclude={locationExclude}
+              onExcludeChange={onLocationExcludeChange}
+              {...matchAllProps("location")}
+            />
+          </Stack>
+        </Grid>
+      ) : null
+    ),
   };
 
   // The filter dialog's fields, in saved-layout terms: which label each row shows in
@@ -1086,6 +1256,22 @@ const GameListToolbar = ({
       label: t("games.listToolbar.steelbookOnlyLabel"),
       applicable: onSteelbookOnlyChange !== undefined,
     },
+    condition: {
+      label: t("games.listToolbar.conditionLabel"),
+      applicable: onConditionsChange !== undefined,
+    },
+    whereabouts: {
+      label: t("games.listToolbar.whereaboutsLabel"),
+      applicable: onWhereaboutsChange !== undefined,
+    },
+    purchasedFrom: {
+      label: t("games.listToolbar.purchasedFromLabel"),
+      applicable: onPurchasedFromChange !== undefined,
+    },
+    location: {
+      label: t("games.listToolbar.locationLabel"),
+      applicable: onLocationsChange !== undefined,
+    },
   };
   const filterFieldLabels: Record<FilterFieldKey, string> = {
     toggles: t("games.listToolbar.customize.togglesLabel"),
@@ -1107,6 +1293,10 @@ const GameListToolbar = ({
     collections: t("games.listToolbar.collectionLabel"),
     franchises: t("games.listToolbar.seriesLabel"),
     steelbookOnly: t("games.listToolbar.steelbookOnlyLabel"),
+    condition: t("games.listToolbar.conditionLabel"),
+    whereabouts: t("games.listToolbar.whereaboutsLabel"),
+    purchasedFrom: t("games.listToolbar.purchasedFromLabel"),
+    location: t("games.listToolbar.locationLabel"),
   };
 
   // The fields the Customize dialog lists: the saved layout, restricted to what this
@@ -1135,6 +1325,10 @@ const GameListToolbar = ({
       storefronts: "storefront",
       collections: "collection",
       franchises: "franchise",
+      condition: "condition",
+      whereabouts: "whereabouts",
+      purchasedFrom: "purchasedFrom",
+      location: "location",
     };
     const matchAllClears: Partial<Record<MatchAllField, boolean>> = {};
     const clearMatchAll = (key: FilterFieldKey) => {
@@ -1195,6 +1389,18 @@ const GameListToolbar = ({
         if (franchiseExclude) onFranchiseExcludeChange(false);
       } else if (field.key === "steelbookOnly") {
         if (steelbookOnly) onSteelbookOnlyChange?.(false);
+      } else if (field.key === "condition") {
+        if (conditions.length > 0) onConditionsChange?.([]);
+        if (conditionExclude) onConditionExcludeChange?.(false);
+      } else if (field.key === "whereabouts") {
+        if (whereabouts.length > 0) onWhereaboutsChange?.([]);
+        if (whereaboutsExclude) onWhereaboutsExcludeChange?.(false);
+      } else if (field.key === "purchasedFrom") {
+        if (purchasedFrom.length > 0) onPurchasedFromChange?.([]);
+        if (purchasedFromExclude) onPurchasedFromExcludeChange?.(false);
+      } else if (field.key === "location") {
+        if (locations.length > 0) onLocationsChange?.([]);
+        if (locationExclude) onLocationExcludeChange?.(false);
       }
       clearMatchAll(field.key);
     }
@@ -1250,6 +1456,14 @@ const GameListToolbar = ({
     onPlayStatusExcludeChange(false);
     onMatchAllChange({});
     onSteelbookOnlyChange?.(false);
+    onConditionsChange?.([]);
+    onConditionExcludeChange?.(false);
+    onWhereaboutsChange?.([]);
+    onWhereaboutsExcludeChange?.(false);
+    onPurchasedFromChange?.([]);
+    onPurchasedFromExcludeChange?.(false);
+    onLocationsChange?.([]);
+    onLocationExcludeChange?.(false);
   };
 
   if (selectionMode) {

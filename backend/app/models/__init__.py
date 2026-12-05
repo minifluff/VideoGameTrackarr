@@ -36,7 +36,6 @@ from app.models.hardware import (  # noqa: F401
     Color,
     Device,
     DeviceType,
-    HardwareCondition,
     HardwarePlatform,
     Manufacturer,
     StorageVariant,
@@ -48,6 +47,8 @@ from app.models.itad import ItadPriceCache  # noqa: F401
 from app.models.jobs import JobRunLog, JobSchedule  # noqa: F401
 from app.models.library import (  # noqa: F401
     BiosFile,
+    CaseType,
+    CopyCondition,
     GameGuide,
     GameProgress,
     GameTag,
@@ -60,10 +61,18 @@ from app.models.library import (  # noqa: F401
     RomFile,
     RomSaveState,
     Tag,
+    Whereabouts,
 )
 from app.models.nintendo import NintendoPriceCache  # noqa: F401
 from app.models.platprices import PlatPricesCache  # noqa: F401
 from app.models.steam import SteamLibraryEntry  # noqa: F401
 from app.models.system import RefreshToken, User  # noqa: F401
+from app.models.toys_to_life import (  # noqa: F401
+    ToysToLifeCopy,
+    ToysToLifeItem,
+    ToysToLifeItemGame,
+    ToysToLifeNote,
+    ToysToLifeTag,
+)
 
 __all__ = ["Base"]

@@ -13,6 +13,9 @@ const AddGame = lazy(() => import("./components/AddGame"));
 const IgdbGamePreviewPage = lazy(() => import("./components/IgdbGamePreviewPage"));
 const CollectionPage = lazy(() => import("./components/CollectionPage"));
 const CollectionsPage = lazy(() => import("./components/CollectionsPage"));
+const ToysToLifePage = lazy(() => import("./components/ToysToLifePage"));
+const ToysToLifeLinePage = lazy(() => import("./components/ToysToLifeLinePage"));
+const ToysToLifePackDetails = lazy(() => import("./components/ToysToLifePackDetails"));
 const BookshelfPage = lazy(() => import("./components/BookshelfPage"));
 const ComparePage = lazy(() => import("./components/ComparePage"));
 const DashboardPage = lazy(() => import("./components/DashboardPage"));
@@ -92,6 +95,9 @@ import {
   hardwarePlatformCrumbs,
   hardwarePlatformsCrumbs,
   insightsCrumbs,
+  toyCrumbs,
+  toysToLifeCrumbs,
+  toysToLifeLineCrumbs,
   achievementsCrumbs,
   achievementGameCrumbs,
   integrationsCrumbs,
@@ -206,6 +212,21 @@ const router = createBrowserRouter([
             path: "/games/collections/:collectionSlug",
             element: <CollectionPage />,
             handle: { crumbs: collectionCrumbs },
+          },
+          {
+            path: "/toys-to-life",
+            element: <ToysToLifePage />,
+            handle: { crumbs: toysToLifeCrumbs },
+          },
+          {
+            path: "/toys-to-life/:line",
+            element: <ToysToLifeLinePage />,
+            handle: { crumbs: toysToLifeLineCrumbs },
+          },
+          {
+            path: "/toys-to-life/:line/:pack",
+            element: <ToysToLifePackDetails />,
+            handle: { crumbs: toyCrumbs },
           },
           {
             path: "/games/platforms",

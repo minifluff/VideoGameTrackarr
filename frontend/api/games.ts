@@ -3,6 +3,7 @@ import type {
   BookshelfEntry,
   BulkImportRequest,
   BulkImportStatusResponse,
+  CopyCondition,
   GameCategory,
   GameDetail,
   GameSortOption,
@@ -11,6 +12,7 @@ import type {
   MediaFormat,
   PlayStatus,
   ReleaseStatus,
+  Whereabouts,
 } from "./types";
 
 // Filters with an "Any / All" choice in the Filters dialog. Each one is off ("Any": a game
@@ -27,7 +29,11 @@ export type MatchAllField =
   | "franchise"
   | "format"
   | "storefront"
-  | "playStatus";
+  | "playStatus"
+  | "purchasedFrom"
+  | "location"
+  | "condition"
+  | "whereabouts";
 export type MatchAllFilters = Partial<Record<MatchAllField, boolean>>;
 
 export interface GameListFilters {
@@ -56,6 +62,14 @@ export interface GameListFilters {
   // Plain boolean, unlike every filter above — a copy either is or isn't a Steelbook, so
   // there's no list/Exclude pair for it. See game_repository._apply_optional_game_filters.
   steelbookOnly?: boolean;
+  purchasedFrom?: string[];
+  purchasedFromExclude?: boolean;
+  locations?: string[];
+  locationExclude?: boolean;
+  conditions?: CopyCondition[];
+  conditionExclude?: boolean;
+  whereabouts?: Whereabouts[];
+  whereaboutsExclude?: boolean;
   unlinkedOnly?: boolean;
   hideWithCoverArt?: boolean;
   // A Platforms-page card as a filter value ("<id>", or "<id>:<format>:<storefront>" for
@@ -115,6 +129,14 @@ export function buildGameFilterParams(filters: GameListFilters) {
     playStatusExclude,
     matchAll,
     steelbookOnly,
+    purchasedFrom,
+    purchasedFromExclude,
+    locations,
+    locationExclude,
+    conditions,
+    conditionExclude,
+    whereabouts,
+    whereaboutsExclude,
     unlinkedOnly,
     hideWithCoverArt,
     platformScopes,
@@ -170,6 +192,18 @@ export function buildGameFilterParams(filters: GameListFilters) {
     playStatusExclude: playStatuses?.length ? playStatusExclude : undefined,
     playStatusMatchAll: matchAllParam("playStatus", playStatuses),
     steelbookOnly: steelbookOnly || undefined,
+    purchasedFrom: purchasedFrom?.length ? purchasedFrom : undefined,
+    purchasedFromExclude: purchasedFrom?.length ? purchasedFromExclude : undefined,
+    purchasedFromMatchAll: matchAllParam("purchasedFrom", purchasedFrom),
+    location: locations?.length ? locations : undefined,
+    locationExclude: locations?.length ? locationExclude : undefined,
+    locationMatchAll: matchAllParam("location", locations),
+    condition: conditions?.length ? conditions : undefined,
+    conditionExclude: conditions?.length ? conditionExclude : undefined,
+    conditionMatchAll: matchAllParam("condition", conditions),
+    whereabouts: whereabouts?.length ? whereabouts : undefined,
+    whereaboutsExclude: whereabouts?.length ? whereaboutsExclude : undefined,
+    whereaboutsMatchAll: matchAllParam("whereabouts", whereabouts),
     unlinkedOnly: unlinkedOnly || undefined,
     hideWithCoverArt: hideWithCoverArt || undefined,
     releaseStatus: releaseStatuses?.length ? releaseStatuses : undefined,

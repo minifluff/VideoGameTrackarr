@@ -14,7 +14,7 @@ from app.models.hardware import (
     HardwareReferenceEntry,
     UserAccessory,
 )
-from app.models.library import LibraryStatus
+from app.models.library import LibraryStatus, in_collection
 
 # Repositories only add/flush/delete — they never commit. Mirrors device_repository.py.
 
@@ -29,9 +29,7 @@ class AccessoryWithStatus:
 
 
 def _owned_exists(accessory_id_column: ColumnElement[int]) -> ColumnElement[bool]:
-    return exists().where(
-        UserAccessory.accessory_id == accessory_id_column, UserAccessory.status == LibraryStatus.OWNED
-    )
+    return exists().where(UserAccessory.accessory_id == accessory_id_column, in_collection(UserAccessory))
 
 
 def _wishlisted_exists(accessory_id_column: ColumnElement[int]) -> ColumnElement[bool]:
@@ -43,7 +41,10 @@ def _wishlisted_exists(accessory_id_column: ColumnElement[int]) -> ColumnElement
 def _count_subquery(accessory_id_column: ColumnElement[int], status: LibraryStatus) -> ColumnElement[int]:
     return (
         select(func.count(UserAccessory.id))
-        .where(UserAccessory.accessory_id == accessory_id_column, UserAccessory.status == status)
+        .where(
+            UserAccessory.accessory_id == accessory_id_column,
+            in_collection(UserAccessory) if status == LibraryStatus.OWNED else UserAccessory.status == status,
+        )
         .scalar_subquery()
     )
 
@@ -92,8 +93,9 @@ def list_accessories(
             )
         )
     if status is not None:
+        # Owned means one still in the collection (or on loan), as the cards count it.
         stmt = stmt.where(
-            exists().where(UserAccessory.accessory_id == Accessory.id, UserAccessory.status == status)
+            _owned_exists(Accessory.id) if status == LibraryStatus.OWNED else _wishlisted_exists(Accessory.id)
         )
     stmt = stmt.order_by(Accessory.official_name)
     return [_row_to_accessory_with_status(row) for row in db.execute(stmt)]

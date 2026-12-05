@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.models.hardware import UserAccessory
 from app.models.library import LibraryStatus
 from app.repositories import accessory_repository, user_accessory_repository
+from app.schemas.whereabouts import drop_null_whereabouts
 from app.services.exceptions import NotFoundError
 
 
@@ -23,6 +24,7 @@ def add_user_accessory(db: Session, accessory_id: int, **fields: Any) -> UserAcc
 
 def update_user_accessory(db: Session, item_id: int, **fields: Any) -> UserAccessory:
     item = _require_user_accessory(db, item_id)
+    drop_null_whereabouts(fields)
     item = user_accessory_repository.update_user_accessory(db, item, **fields)
     db.commit()
     db.refresh(item)

@@ -447,3 +447,100 @@ def test_restore_backup_drops_hardware_notes_tags_and_links(auth_client, db_sess
     assert db_session.query(AccessoryTag).filter_by(accessory_id=accessory_id).count() == 0
     assert db_session.query(AccessoryDeviceLink).filter_by(accessory_id=accessory_id).count() == 0
     assert db_session.query(AccessoryAccessoryLink).filter_by(accessory_id=accessory_id).count() == 0
+
+
+def test_backup_round_trips_copy_details_and_whereabouts(auth_client, db_session, seed_game, seed_platform, seed_device):
+    from datetime import date
+
+    from app.models.library import CaseType, CopyCondition, Whereabouts
+
+    db_session.add(
+        LibraryItem(
+            game_id=seed_game.id,
+            platform_id=seed_platform.id,
+            status=LibraryStatus.OWNED,
+            case_type=CaseType.STANDARD_AND_STEELBOOK,
+            condition=CopyCondition.LIKE_NEW,
+            purchased_from="Humble Bundle",
+            product_code="BLES-01234",
+            location="Shelf B",
+            whereabouts=Whereabouts.LOANED,
+            whereabouts_to="Sam",
+            whereabouts_date=date(2026, 12, 1),
+        )
+    )
+    db_session.add(
+        UserDevice(
+            device_id=seed_device.id,
+            status=LibraryStatus.OWNED,
+            condition=CopyCondition.MINT,
+            whereabouts=Whereabouts.SOLD,
+            whereabouts_to="CEX",
+            whereabouts_date=date(2026, 11, 20),
+            sold_price=42.5,
+        )
+    )
+    db_session.commit()
+
+    payload = json.loads(auth_client.get("/api/export/backup").content)
+    # The format version is unchanged: the new fields are optional with defaults,
+    # the same pattern as the earlier v3 additions.
+    assert payload["version"] == 3
+    exported_item = payload["library_items"][0]
+    assert exported_item["case_type"] == "standard_and_steelbook"
+    assert exported_item["condition"] == "like_new"
+    assert exported_item["purchased_from"] == "Humble Bundle"
+    assert exported_item["product_code"] == "BLES-01234"
+    assert exported_item["location"] == "Shelf B"
+    assert exported_item["whereabouts"] == "loaned"
+    assert exported_item["whereabouts_to"] == "Sam"
+    exported_device = payload["user_hardware"][0]
+    assert exported_device["condition"] == "mint"
+    assert exported_device["whereabouts"] == "sold"
+    assert exported_device["sold_price"] == 42.5
+
+    response = _upload_backup(auth_client, payload)
+    assert response.status_code == 202
+    status_body = _wait_for_restore_completion(auth_client)
+    assert status_body["status"] == "completed"
+    Path(status_body["result"]["safetySnapshotPath"]).unlink()
+
+    restored_item = db_session.query(LibraryItem).filter_by(game_id=seed_game.id).one()
+    assert restored_item.case_type.value == "standard_and_steelbook"
+    assert restored_item.condition.value == "like_new"
+    assert restored_item.purchased_from == "Humble Bundle"
+    assert restored_item.location == "Shelf B"
+    assert restored_item.whereabouts.value == "loaned"
+    assert restored_item.whereabouts_to == "Sam"
+    restored_device = db_session.query(UserDevice).filter_by(device_id=seed_device.id).one()
+    assert restored_device.condition.value == "mint"
+    assert restored_device.whereabouts.value == "sold"
+    assert restored_device.sold_price == 42.5
+
+
+def test_backup_without_copy_detail_fields_restores_with_defaults(auth_client, db_session, seed_game, seed_device):
+    # A backup taken before the copy-detail fields were in the format has none of the
+    # new keys, and its hardware rows can still carry the old "new" condition — restore
+    # must land on the defaults (standard case, in the collection) and map "new" to Mint.
+    db_session.add(UserDevice(device_id=seed_device.id, status=LibraryStatus.OWNED))
+    db_session.commit()
+
+    payload = json.loads(auth_client.get("/api/export/backup").content)
+    for item in payload["library_items"]:
+        for key in ("case_type", "condition", "purchased_from", "product_code", "location",
+                    "whereabouts", "whereabouts_to", "whereabouts_date", "sold_price"):
+            item.pop(key, None)
+    for row in payload["user_hardware"]:
+        for key in ("whereabouts", "whereabouts_to", "whereabouts_date", "sold_price"):
+            row.pop(key, None)
+        row["condition"] = "new"
+
+    response = _upload_backup(auth_client, payload)
+    assert response.status_code == 202
+    status_body = _wait_for_restore_completion(auth_client)
+    assert status_body["status"] == "completed"
+    Path(status_body["result"]["safetySnapshotPath"]).unlink()
+
+    restored_device = db_session.query(UserDevice).filter_by(device_id=seed_device.id).one()
+    assert restored_device.condition.value == "mint"
+    assert restored_device.whereabouts.value == "in_collection"

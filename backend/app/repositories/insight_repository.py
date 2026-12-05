@@ -7,7 +7,16 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.models.catalog import Game, GameCategory
 from app.models.hardware import Accessory, AccessoryDeviceLink, UserAccessory, UserDevice
 from app.models.ignored_duplicate import IgnoredDuplicateGroup
-from app.models.library import LibraryItem, LibraryStatus, MediaFormat, PlayStatus
+from app.models.library import (
+    CopyCondition,
+    LibraryItem,
+    LibraryStatus,
+    MediaFormat,
+    PlayStatus,
+    Whereabouts,
+    in_collection,
+)
+from app.repositories import toys_to_life_repository
 from app.repositories.accessory_repository import AccessoryWithStatus
 from app.repositories.game_repository import GameSortOption, ReleaseStatus, _apply_optional_game_filters
 
@@ -142,9 +151,9 @@ def _missing_addons_join() -> tuple[Any, Any, list[ColumnElement[bool]]]:
     alias, the addon-wishlisted exists() (a selected column for the list),
     and the shared WHERE predicates."""
     Addon = aliased(Game)
-    addon_owned = exists().where(LibraryItem.game_id == Addon.id, LibraryItem.status == LibraryStatus.OWNED)
+    addon_owned = exists().where(LibraryItem.game_id == Addon.id, in_collection(LibraryItem))
     addon_wishlisted = exists().where(LibraryItem.game_id == Addon.id, LibraryItem.status == LibraryStatus.WISHLIST)
-    game_owned = exists().where(LibraryItem.game_id == Game.id, LibraryItem.status == LibraryStatus.OWNED)
+    game_owned = exists().where(LibraryItem.game_id == Game.id, in_collection(LibraryItem))
     predicates = [
         Game.parent_game_id.is_(None),
         game_owned,
@@ -201,6 +210,18 @@ def find_missing_addons(
     play_status_exclude: bool = False,
     play_status_match_all: bool = False,
     steelbook_only: bool = False,
+    purchased_from: list[str] | None = None,
+    purchased_from_exclude: bool = False,
+    purchased_from_match_all: bool = False,
+    locations: list[str] | None = None,
+    location_exclude: bool = False,
+    location_match_all: bool = False,
+    conditions: list[CopyCondition] | None = None,
+    condition_exclude: bool = False,
+    condition_match_all: bool = False,
+    whereabouts: list[Whereabouts] | None = None,
+    whereabouts_exclude: bool = False,
+    whereabouts_match_all: bool = False,
     unlinked_only: bool = False,
     hide_with_cover_art: bool = False,
     platform_scopes: list[str] | None = None,
@@ -233,7 +254,8 @@ def find_missing_addons(
     stmt = (
         select(Game, Addon, addon_wishlisted)
         .join(Addon, Addon.parent_game_id == Game.id)
-        .where(*predicates)
+        # Toys-to-Life packs are tracked on their own pages, not as missing add-ons.
+        .where(*predicates, ~toys_to_life_repository.is_toy_pack(Addon.igdb_id))
     )
     stmt = _apply_optional_game_filters(
         stmt,
@@ -268,6 +290,18 @@ def find_missing_addons(
         play_status_exclude=play_status_exclude,
         play_status_match_all=play_status_match_all,
         steelbook_only=steelbook_only,
+        purchased_from=purchased_from,
+        purchased_from_exclude=purchased_from_exclude,
+        purchased_from_match_all=purchased_from_match_all,
+        locations=locations,
+        location_exclude=location_exclude,
+        location_match_all=location_match_all,
+        conditions=conditions,
+        condition_exclude=condition_exclude,
+        condition_match_all=condition_match_all,
+        whereabouts=whereabouts,
+        whereabouts_exclude=whereabouts_exclude,
+        whereabouts_match_all=whereabouts_match_all,
         unlinked_only=unlinked_only,
         hide_with_cover_art=hide_with_cover_art,
         platform_scopes=platform_scopes,
@@ -303,12 +337,12 @@ def _orphaned_accessory_predicates() -> tuple[ColumnElement[bool], ColumnElement
     specific-device link, not just platform compatibility) are none of them
     owned, including accessories with no linked devices at all."""
     owned_exists = exists().where(
-        UserAccessory.accessory_id == Accessory.id, UserAccessory.status == LibraryStatus.OWNED
+        UserAccessory.accessory_id == Accessory.id, in_collection(UserAccessory)
     )
     has_owned_linked_device = exists().where(
         AccessoryDeviceLink.accessory_id == Accessory.id,
         AccessoryDeviceLink.device_id == UserDevice.device_id,
-        UserDevice.status == LibraryStatus.OWNED,
+        in_collection(UserDevice),
     )
     return owned_exists, has_owned_linked_device
 

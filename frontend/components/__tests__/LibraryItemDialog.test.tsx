@@ -24,6 +24,7 @@ vi.mock("../../utils/download", () => ({
 
 vi.mock("../../hooks/useLibrary", () => ({
   useEmulationConfig: () => ({ data: emulationConfig }),
+  useCopyValues: () => ({ data: undefined }),
 }));
 
 // The GOG Installers section inside the dialog reads these hooks; the stub data is
@@ -279,7 +280,7 @@ describe("LibraryItemDialog", () => {
     expect(await screen.findByLabelText("Digital Storefront")).toBeInTheDocument();
   });
 
-  it("shows Steelbook only while Format is Physical", async () => {
+  it("shows Case and Condition only while Format is Physical", async () => {
     const user = userEvent.setup();
     render(
       <LibraryItemDialog
@@ -294,15 +295,18 @@ describe("LibraryItemDialog", () => {
       />
     );
 
-    // Digital is the default format, so Steelbook starts hidden.
+    // Digital is the default format, so Case and Condition start hidden.
     expect(screen.getByRole("radio", { name: "Digital" })).toBeChecked();
-    expect(screen.queryByLabelText("Steelbook")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Case")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Condition")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "Physical" }));
-    expect(screen.getByLabelText("Steelbook")).toBeInTheDocument();
+    expect(screen.getByLabelText("Case")).toBeInTheDocument();
+    expect(screen.getByLabelText("Condition")).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "Digital" }));
-    expect(screen.queryByLabelText("Steelbook")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Case")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Condition")).not.toBeInTheDocument();
   });
 
   it("lists Digital before Physical in the Format options", () => {

@@ -156,34 +156,34 @@ def test_update_library_item_toggles_track_for_sales_off(auth_client, seed_game)
     assert response.json()["trackForSales"] is False
 
 
-def test_add_library_item_defaults_steelbook_to_false(auth_client, seed_game):
+def test_add_library_item_defaults_case_type_to_standard(auth_client, seed_game):
     response = auth_client.post(f"/api/games/{seed_game.id}/library", json={"status": "owned"})
 
     assert response.status_code == 201
-    assert response.json()["steelbook"] is False
+    assert response.json()["caseType"] == "standard"
 
 
-def test_add_library_item_with_steelbook(auth_client, seed_game):
+def test_add_library_item_with_steelbook_case(auth_client, seed_game):
     response = auth_client.post(
         f"/api/games/{seed_game.id}/library",
-        json={"status": "owned", "format": "physical", "steelbook": True},
+        json={"status": "owned", "format": "physical", "caseType": "steelbook"},
     )
 
     assert response.status_code == 201
-    assert response.json()["steelbook"] is True
+    assert response.json()["caseType"] == "steelbook"
 
 
-def test_update_library_item_toggles_steelbook_off(auth_client, seed_game):
+def test_update_library_item_changes_case_type_back_to_standard(auth_client, seed_game):
     created = auth_client.post(
         f"/api/games/{seed_game.id}/library",
-        json={"status": "owned", "format": "physical", "steelbook": True},
+        json={"status": "owned", "format": "physical", "caseType": "steelbook"},
     ).json()
-    assert created["steelbook"] is True
+    assert created["caseType"] == "steelbook"
 
-    response = auth_client.put(f"/api/library/{created['id']}", json={"steelbook": False})
+    response = auth_client.put(f"/api/library/{created['id']}", json={"caseType": "standard"})
 
     assert response.status_code == 200
-    assert response.json()["steelbook"] is False
+    assert response.json()["caseType"] == "standard"
 
 
 def test_list_library_items_reflects_a_current_discount_for_an_eligible_digital_pc_row(
@@ -709,3 +709,101 @@ def test_list_all_library_items_carry_hide_from_public(auth_client, db_session, 
     by_name = {item["gameName"]: item for item in response.json()}
     assert by_name["Test Game"]["hideFromPublic"] is False
     assert by_name["Hidden Game"]["hideFromPublic"] is True
+
+
+def test_add_library_item_with_copy_details(auth_client, seed_game):
+    response = auth_client.post(
+        f"/api/games/{seed_game.id}/library",
+        json={
+            "status": "owned",
+            "format": "physical",
+            "purchasedFrom": "  Humble Bundle  ",
+            "productCode": "BLES-01234",
+            "location": "Shelf B",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    # Values are trimmed; the three fields ride along on the response.
+    assert body["purchasedFrom"] == "Humble Bundle"
+    assert body["productCode"] == "BLES-01234"
+    assert body["location"] == "Shelf B"
+
+
+def test_add_library_item_blank_copy_details_become_null(auth_client, seed_game):
+    response = auth_client.post(
+        f"/api/games/{seed_game.id}/library",
+        json={"status": "owned", "purchasedFrom": "   ", "productCode": "", "location": " "},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["purchasedFrom"] is None
+    assert body["productCode"] is None
+    assert body["location"] is None
+
+
+def test_add_library_item_rejects_too_long_copy_details(auth_client, seed_game):
+    response = auth_client.post(
+        f"/api/games/{seed_game.id}/library",
+        json={"status": "owned", "purchasedFrom": "x" * 101},
+    )
+
+    assert response.status_code == 422
+
+
+def test_update_library_item_sets_and_clears_copy_details(auth_client, seed_game):
+    created = auth_client.post(
+        f"/api/games/{seed_game.id}/library",
+        json={"status": "owned", "purchasedFrom": "GOG", "location": "Box 3"},
+    ).json()
+    assert created["purchasedFrom"] == "GOG"
+    assert created["location"] == "Box 3"
+
+    response = auth_client.put(
+        f"/api/library/{created['id']}", json={"purchasedFrom": "", "location": "Shelf B"}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["purchasedFrom"] is None
+    assert body["location"] == "Shelf B"
+
+
+def test_copy_values_lists_distinct_owned_values(auth_client, db_session, seed_game, seed_platform):
+    db_session.add_all(
+        [
+            LibraryItem(
+                game_id=seed_game.id,
+                platform_id=seed_platform.id,
+                status=LibraryStatus.OWNED,
+                purchased_from="GOG",
+                location="Shelf B",
+            ),
+            LibraryItem(
+                game_id=seed_game.id,
+                platform_id=seed_platform.id,
+                status=LibraryStatus.OWNED,
+                purchased_from="GOG",
+                location="Box 3",
+            ),
+            LibraryItem(
+                game_id=seed_game.id,
+                platform_id=seed_platform.id,
+                status=LibraryStatus.WISHLIST,
+                purchased_from="eBay",
+                location="Attic",
+            ),
+        ]
+    )
+    db_session.commit()
+
+    response = auth_client.get("/api/copy-values")
+
+    assert response.status_code == 200
+    body = response.json()
+    # Owned copies only: the wishlist copy's eBay/Attic don't appear.
+    assert body["purchasedFrom"] == ["GOG"]
+    assert body["locations"] == ["Box 3", "Shelf B"]
+    assert body["whereaboutsTo"] == []
