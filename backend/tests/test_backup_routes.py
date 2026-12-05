@@ -449,7 +449,9 @@ def test_restore_backup_drops_hardware_notes_tags_and_links(auth_client, db_sess
     assert db_session.query(AccessoryAccessoryLink).filter_by(accessory_id=accessory_id).count() == 0
 
 
-def test_backup_round_trips_copy_details_and_whereabouts(auth_client, db_session, seed_game, seed_platform, seed_device):
+def test_backup_round_trips_copy_details_and_whereabouts(
+    auth_client, db_session, seed_game, seed_platform, seed_device
+):
     from datetime import date
 
     from app.models.library import CaseType, CopyCondition, Whereabouts
