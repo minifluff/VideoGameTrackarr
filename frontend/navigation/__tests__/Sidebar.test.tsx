@@ -94,6 +94,31 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("link", { name: "Wishlist" })).not.toBeInTheDocument();
   });
 
+  it("shows the Toys to Life destination and its sub-items while inside the section", () => {
+    renderSidebar("/");
+    expect(screen.getByRole("link", { name: "Toys to Life" })).toHaveAttribute(
+      "href",
+      "/toys-to-life"
+    );
+    expect(screen.queryByRole("link", { name: "LEGO Dimensions" })).not.toBeInTheDocument();
+  });
+
+  it("reveals the Toys to Life line links while inside the section", () => {
+    renderSidebar("/toys-to-life");
+    expect(screen.getByRole("link", { name: "LEGO Dimensions" })).toHaveAttribute(
+      "href",
+      "/toys-to-life/lego-dimensions"
+    );
+    expect(screen.getByRole("link", { name: "Disney Infinity" })).toHaveAttribute(
+      "href",
+      "/toys-to-life/disney-infinity"
+    );
+    expect(screen.getByRole("link", { name: "amiibo" })).toHaveAttribute(
+      "href",
+      "/toys-to-life/amiibo"
+    );
+  });
+
   it("shows a section's sub-items while inside that section", () => {
     renderSidebar("/games");
 

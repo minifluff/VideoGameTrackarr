@@ -147,7 +147,7 @@ function isInSection(pathname: string, to: string): boolean {
 // and stay reachable). Order inside each group follows the flat destination list, so
 // grouping adds headings without reordering anything.
 const NAV_GROUPS: { labelKey: string; items: string[] }[] = [
-  { labelKey: "nav.groups.library", items: ["/", "/games", "/hardware", "/events"] },
+  { labelKey: "nav.groups.library", items: ["/", "/games", "/hardware", "/toys-to-life", "/events"] },
   { labelKey: "nav.groups.stats", items: ["/achievements", "/insights"] },
   { labelKey: "nav.groups.system", items: ["/settings"] },
 ];
