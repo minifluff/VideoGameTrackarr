@@ -87,44 +87,54 @@ const AppearanceSection = () => {
   const [titleDraft, setTitleDraft] = useState(appTitle);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // One toggle per hideable top-level destination, in menu order. Settings
-  // itself is never listed — hiding it would hide these toggles too.
-  const hideMenuToggles = [
-    {
+  // The hide switch for each hideable top-level destination, keyed by path
+  // so the unified Navigation list below can pair it with that destination's
+  // reorder buttons. Settings itself has no switch — hiding it would hide
+  // these controls too.
+  const hideByPath: Record<
+    string,
+    { labelKey: string; checked: boolean; onChange: (checked: boolean) => void }
+  > = {
+    "/": {
       labelKey: "settings.appearance.hideDashboardMenu",
       checked: hideDashboardMenu,
       onChange: setHideDashboardMenu,
     },
-    {
+    "/games": {
       labelKey: "settings.appearance.hideGamesMenu",
       checked: hideGamesMenu,
       onChange: setHideGamesMenu,
     },
-    {
+    "/hardware": {
       labelKey: "settings.appearance.hideHardwareMenu",
       checked: hideHardwareMenu,
       onChange: setHideHardwareMenu,
     },
-    {
+    "/toys-to-life": {
       labelKey: "settings.appearance.hideToysToLifeMenu",
       checked: hideToysToLifeMenu,
       onChange: setHideToysToLifeMenu,
     },
-    {
+    "/events": {
       labelKey: "settings.appearance.hideEventsMenu",
       checked: hideEventsMenu,
       onChange: setHideEventsMenu,
     },
-    {
+    "/achievements": {
       labelKey: "settings.appearance.hideAchievementsMenu",
       checked: hideAchievementsMenu,
       onChange: setHideAchievementsMenu,
     },
-    {
+    "/insights": {
       labelKey: "settings.appearance.hideInsightsMenu",
       checked: hideInsightsMenu,
       onChange: setHideInsightsMenu,
     },
+  };
+
+  // The two bottom links aren't part of the reorderable set, so their
+  // toggles stay plain rows after the unified list.
+  const bottomLinkToggles = [
     {
       labelKey: "settings.appearance.hideDisplayModeMenu",
       checked: hideDisplayModeMenu,
@@ -384,7 +394,51 @@ const AppearanceSection = () => {
       <Typography variant="subtitle2" gutterBottom>
         {t("settings.appearance.navigationHeading")}
       </Typography>
-      {hideMenuToggles.map((toggle) => (
+      {/* One row per destination: its hide switch (Settings has none) and
+          its reorder buttons together, in the menu's current order. Hidden
+          destinations stay listed here so they can be unhidden or moved. */}
+      {menuOrderPaths.map((to, index) => {
+        const label = destinationLabels.get(to) ?? to;
+        const hide = hideByPath[to];
+        return (
+          <Box
+            key={to}
+            sx={{ display: "flex", alignItems: "center", gap: 1, maxWidth: 400 }}
+          >
+            {hide ? (
+              <Switch
+                checked={hide.checked}
+                onChange={(event) => hide.onChange(event.target.checked)}
+                slotProps={{ input: { "aria-label": t(hide.labelKey) } }}
+              />
+            ) : (
+              // No switch for Settings — a same-width spacer keeps its name
+              // aligned with the other rows.
+              <Box sx={{ width: 58, flexShrink: 0 }} />
+            )}
+            <Typography variant="body2" sx={{ flexGrow: 1 }}>
+              {label}
+            </Typography>
+            <IconButton
+              size="small"
+              aria-label={t("settings.appearance.menuOrderMoveUp", { name: label })}
+              disabled={index === 0}
+              onClick={() => moveMenuItem(index, -1)}
+            >
+              <ArrowUpwardIcon fontSize="small" />
+            </IconButton>
+            <IconButton
+              size="small"
+              aria-label={t("settings.appearance.menuOrderMoveDown", { name: label })}
+              disabled={index === menuOrderPaths.length - 1}
+              onClick={() => moveMenuItem(index, 1)}
+            >
+              <ArrowDownwardIcon fontSize="small" />
+            </IconButton>
+          </Box>
+        );
+      })}
+      {bottomLinkToggles.map((toggle) => (
         <Box key={toggle.labelKey}>
           <FormControlLabel
             control={
@@ -400,48 +454,13 @@ const AppearanceSection = () => {
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 2 }}>
         {t("settings.appearance.hideMenuHelp")}
       </Typography>
-
-      <Typography variant="subtitle2" gutterBottom>
-        {t("settings.appearance.menuOrderHeading")}
-      </Typography>
-      <Box sx={{ mb: 2 }}>
-        {menuOrderPaths.map((to, index) => {
-          const label = destinationLabels.get(to) ?? to;
-          return (
-            <Box
-              key={to}
-              sx={{ display: "flex", alignItems: "center", gap: 1, maxWidth: 400 }}
-            >
-              <Typography variant="body2" sx={{ flexGrow: 1 }}>
-                {label}
-              </Typography>
-              <IconButton
-                size="small"
-                aria-label={t("settings.appearance.menuOrderMoveUp", { name: label })}
-                disabled={index === 0}
-                onClick={() => moveMenuItem(index, -1)}
-              >
-                <ArrowUpwardIcon fontSize="small" />
-              </IconButton>
-              <IconButton
-                size="small"
-                aria-label={t("settings.appearance.menuOrderMoveDown", { name: label })}
-                disabled={index === menuOrderPaths.length - 1}
-                onClick={() => moveMenuItem(index, 1)}
-              >
-                <ArrowDownwardIcon fontSize="small" />
-              </IconButton>
-            </Box>
-          );
-        })}
-        {menuOrder.length > 0 && (
-          <Box sx={{ mt: 1 }}>
-            <Button variant="outlined" size="small" onClick={() => setMenuOrder([])}>
-              {t("settings.appearance.menuOrderReset")}
-            </Button>
-          </Box>
-        )}
-      </Box>
+      {menuOrder.length > 0 && (
+        <Box sx={{ mb: 2 }}>
+          <Button variant="outlined" size="small" onClick={() => setMenuOrder([])}>
+            {t("settings.appearance.menuOrderReset")}
+          </Button>
+        </Box>
+      )}
 
       <Typography variant="subtitle2" gutterBottom>
         {t("settings.appearance.startPage")}

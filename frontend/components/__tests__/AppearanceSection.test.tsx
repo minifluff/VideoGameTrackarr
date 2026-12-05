@@ -45,10 +45,12 @@ describe("AppearanceSection", () => {
     expect(localStorage.getItem("vgt.hideToysToLifeMenu")).toBe("true");
   });
 
-  it("lists every top-level destination in the default menu order, ends disabled", () => {
+  it("lists each destination once in the unified Navigation list, in the default order", () => {
     renderSection();
 
-    expect(screen.getByText("Menu order")).toBeInTheDocument();
+    expect(screen.getByText("Navigation")).toBeInTheDocument();
+    // The old separate "Menu order" list is gone — one list carries both controls.
+    expect(screen.queryByText("Menu order")).not.toBeInTheDocument();
     expect(moveUpButtonNames()).toEqual([
       "Move Dashboard up",
       "Move Games up",
@@ -61,8 +63,35 @@ describe("AppearanceSection", () => {
     ]);
     expect(screen.getByRole("button", { name: "Move Dashboard up" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Move Settings down" })).toBeDisabled();
+    // Rows show the plain destination names.
+    expect(screen.getByText("Toys to Life")).toBeInTheDocument();
+    // One switch per hideable destination plus the two bottom links;
+    // Settings has reorder buttons but no switch.
+    expect(screen.getAllByRole("switch")).toHaveLength(9);
+    expect(screen.queryByLabelText("Hide Settings menu")).not.toBeInTheDocument();
+    // The helper note appears once, under the list.
+    expect(
+      screen.getAllByText(
+        "Removes from the main menu (drawer, side rail, and bottom bar). Its pages stay reachable by direct link."
+      )
+    ).toHaveLength(1);
     // No saved order yet, so there is nothing to reset.
     expect(screen.queryByRole("button", { name: "Reset menu order" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the Display Mode and Public Game Collection toggles after the list", () => {
+    renderSection();
+
+    expect(screen.getByLabelText("Hide Display Mode menu")).toBeInTheDocument();
+    expect(screen.getByLabelText("Hide Public Game Collection menu")).toBeInTheDocument();
+  });
+
+  it("keeps a hidden destination in the editor so it can be unhidden or moved", () => {
+    localStorage.setItem("vgt.hideToysToLifeMenu", "true");
+    renderSection();
+
+    expect(screen.getByLabelText("Hide Toys to Life menu")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Move Toys to Life up" })).toBeInTheDocument();
   });
 
   it("moving an item saves the full new order and re-renders in it", () => {
