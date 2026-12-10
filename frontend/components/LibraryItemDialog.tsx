@@ -59,11 +59,14 @@ import { TOAST_OPTIONS } from "../utils/toastOptions";
 
 const formSchema = z.object({
   platformId: z.number({ message: "Platform is required" }),
-  regionId: z.number().optional(),
+  // Clearable fields hold null once cleared: react-hook-form shows a field's default value
+  // again when it is set to undefined, so picking None on a copy being edited would snap back.
+  regionId: z.number().nullable().optional(),
   format: z.enum(["physical", "digital", "iso", "rom", "abandonware", "subscription", "other"]),
   digitalStorefront: z.string().optional(),
   ratingBoard: z
     .enum(["esrb", "pegi", "cero", "usk", "grac", "classind", "acb", "iarc"])
+    .nullable()
     .optional(),
   edition: z.string().optional(),
   price: z.number().optional(),
@@ -72,6 +75,7 @@ const formSchema = z.object({
   caseType: z.enum(["standard", "steelbook", "standard_and_steelbook"]).optional(),
   condition: z
     .enum(["sealed", "mint", "like_new", "very_good", "good", "fair", "poor", "damaged"])
+    .nullable()
     .optional(),
   purchasedFrom: z.string().max(100).optional(),
   productCode: z.string().max(64).optional(),
@@ -383,7 +387,7 @@ const LibraryItemDialog = ({
   useEffect(() => {
     if (watchedFormat !== "physical") {
       setValue("caseType", "standard");
-      setValue("condition", undefined);
+      setValue("condition", null);
     }
   }, [watchedFormat, setValue]);
 
@@ -614,7 +618,7 @@ const LibraryItemDialog = ({
                   helperText={t("dialogs.libraryItem.conditionHelperText")}
                   value={field.value ?? ""}
                   onChange={(event) =>
-                    field.onChange(event.target.value === "" ? undefined : (event.target.value as CopyCondition))
+                    field.onChange(event.target.value === "" ? null : (event.target.value as CopyCondition))
                   }
                   // Show "None" when unset, rather than an empty box under the label.
                   slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
@@ -1083,7 +1087,7 @@ const LibraryItemDialog = ({
                 getOptionLabel={(option) => option.label}
                 isOptionEqualToValue={(option, value) => option.value === value.value}
                 value={regionOptions.find((option) => option.value === field.value) ?? noneOption}
-                onChange={(_event, option) => field.onChange(option?.value)}
+                onChange={(_event, option) => field.onChange(option?.value ?? null)}
                 renderInput={(params: AutocompleteRenderInputParams) => (
                   <TextField {...params} label={t("dialogs.libraryItem.regionLabel")} />
                 )}
@@ -1104,7 +1108,7 @@ const LibraryItemDialog = ({
                   ratingBoardOptions.find((option) => option.value === field.value) ??
                   ratingBoardOptions[0]
                 }
-                onChange={(_event, option) => field.onChange(option?.value)}
+                onChange={(_event, option) => field.onChange(option?.value ?? null)}
                 renderInput={(params: AutocompleteRenderInputParams) => (
                   <TextField {...params} label={t("dialogs.libraryItem.ratingBoardLabel")} />
                 )}

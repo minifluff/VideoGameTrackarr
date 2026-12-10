@@ -9,6 +9,12 @@ and accessories move to the game copies' condition scale — New (opened,
 perfect) becomes Mint, and Very good / Damaged join the allowed values. (The
 library_items half is folded into c0nd1710n0001, which created that column
 with the final scale directly.)
+
+Upstream 2.24.5 (6cce937) also drops Alembic's leftover scratch tables before
+the batch rebuilds: a run that failed part-way through one leaves
+_alembic_tmp_<table> behind and the retry would stop at "table already
+exists". The remap order upstream fixed in the same commit (drop the CHECK,
+remap, re-add) was already the order here — see upgrade().
 """
 
 from collections.abc import Sequence
@@ -38,7 +44,17 @@ def _drop_condition_checks(batch_op, table: str) -> None:
             batch_op.drop_constraint(op.f(check['name']), type_='check')
 
 
+def _drop_leftover_batch_tables() -> None:
+    """A run that failed part-way through a batch rebuild leaves Alembic's scratch copy behind
+    (SQLite commits its CREATE before the copy's transaction starts), and the retry would then
+    stop at "table _alembic_tmp_... already exists". The real table is untouched by then."""
+    for table in _HARDWARE_TABLES:
+        op.execute(f"DROP TABLE IF EXISTS _alembic_tmp_{table}")
+
+
 def upgrade() -> None:
+    _drop_leftover_batch_tables()
+
     # Consoles and accessories move to the shared scale: New becomes Mint. The old CHECK
     # rejects 'mint' outright, so it is dropped before the UPDATE and recreated after —
     # upstream's b4d6f8a0c2e7 updates first, which only works where the old constraint
@@ -56,6 +72,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    _drop_leftover_batch_tables()
+
     # Fold the values the old scale didn't have into the nearest one it did — after dropping
     # the shared CHECK, which rejects 'new' (see upgrade).
     for table in _HARDWARE_TABLES:

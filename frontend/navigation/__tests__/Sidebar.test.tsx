@@ -120,6 +120,10 @@ describe("Sidebar", () => {
       "href",
       "/toys-to-life/amiibo"
     );
+    expect(screen.getByRole("link", { name: "Skylanders" })).toHaveAttribute(
+      "href",
+      "/toys-to-life/skylanders"
+    );
   });
 
   it("shows a section's sub-items while inside that section", () => {

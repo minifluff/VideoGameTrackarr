@@ -309,6 +309,48 @@ describe("LibraryItemDialog", () => {
     expect(screen.queryByLabelText("Condition")).not.toBeInTheDocument();
   });
 
+  it("clears a saved Condition, Region and Rating board back to None, and submits them as null", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(
+      <LibraryItemDialog
+        open
+        title="Update game in your collection"
+        status="owned"
+        platforms={platforms}
+        regions={regions}
+        defaultValues={{ platformId: 2, format: "physical", condition: "good", regionId: 1, ratingBoard: "esrb" }}
+        onClose={vi.fn()}
+        onSubmit={onSubmit}
+        submitLabel="Update"
+      />
+    );
+
+    const condition = () => screen.getByRole("combobox", { name: "Condition" });
+    expect(condition()).toHaveTextContent("Good");
+    await user.click(condition());
+    await user.click(screen.getByRole("option", { name: "None" }));
+    // It stays None rather than snapping back to the saved Good.
+    expect(condition()).toHaveTextContent("None");
+
+    const region = () => screen.getByRole("combobox", { name: "Region" });
+    expect(region()).toHaveValue("Worldwide");
+    await user.click(region());
+    await user.click(screen.getByRole("option", { name: "None" }));
+    // The None entry is what's shown now, not the saved Worldwide snapping back.
+    expect(region()).toHaveValue("None");
+
+    const ratingBoard = () => screen.getByRole("combobox", { name: "Rating Board" });
+    await user.click(ratingBoard());
+    await user.click(screen.getByRole("option", { name: "None" }));
+
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ condition: null, regionId: null, ratingBoard: null }),
+      noChanges
+    );
+  });
+
   it("lists Digital before Physical in the Format options", () => {
     render(
       <LibraryItemDialog

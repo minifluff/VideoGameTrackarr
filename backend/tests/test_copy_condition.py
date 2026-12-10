@@ -60,6 +60,23 @@ def test_add_update_and_clear_a_copys_condition(auth_client, seed_game):
     assert cleared.json()["condition"] is None
 
 
+def test_add_update_and_clear_a_copys_region_and_rating_board(auth_client, seed_game, seed_region):
+    created = auth_client.post(
+        f"/api/games/{seed_game.id}/library",
+        json={"status": "owned", "format": "physical", "regionId": seed_region.id, "ratingBoard": "pegi"},
+    )
+    assert created.status_code == 201
+    assert created.json()["regionId"] == seed_region.id
+    assert created.json()["ratingBoard"] == "pegi"
+
+    item_id = created.json()["id"]
+    # An explicit null clears both (the copy dialog sends null once a field is cleared);
+    # leaving a field out of the payload would leave its stored value alone.
+    cleared = auth_client.put(f"/api/library/{item_id}", json={"regionId": None, "ratingBoard": None})
+    assert cleared.json()["regionId"] is None
+    assert cleared.json()["ratingBoard"] is None
+
+
 def test_a_copy_has_no_condition_by_default_and_rejects_unknown_ones(auth_client, seed_game):
     created = auth_client.post(f"/api/games/{seed_game.id}/library", json={"status": "owned"})
     assert created.json()["condition"] is None

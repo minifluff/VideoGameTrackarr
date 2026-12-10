@@ -29,6 +29,7 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import AmiiboIcon from "../icons/AmiiboIcon";
 import DisneyInfinityIcon from "../icons/DisneyInfinityIcon";
 import LegoDimensionsIcon from "../icons/LegoDimensionsIcon";
+import SkylandersIcon from "../icons/SkylandersIcon";
 
 export interface NavSubDestination {
   to: string;
@@ -91,6 +92,7 @@ export function getNavDestinations(t: TFunction, options?: NavDestinationOptions
         { to: "/toys-to-life/lego-dimensions", label: t("nav.legoDimensions"), icon: <LegoDimensionsIcon /> },
         { to: "/toys-to-life/disney-infinity", label: t("nav.disneyInfinity"), icon: <DisneyInfinityIcon /> },
         { to: "/toys-to-life/amiibo", label: t("nav.amiibo"), icon: <AmiiboIcon /> },
+        { to: "/toys-to-life/skylanders", label: t("nav.skylanders"), icon: <SkylandersIcon /> },
       ],
     },
     {

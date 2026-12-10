@@ -125,7 +125,8 @@
     "toysToLife": "Toys to Life",
     "legoDimensions": "LEGO Dimensions",
     "disneyInfinity": "Disney Infinity",
-    "amiibo": "amiibo"
+    "amiibo": "amiibo",
+    "skylanders": "Skylanders"
   },
   "achievements": {
     "notConfiguredTitle": "RetroAchievements ainda não conectado",
@@ -1148,6 +1149,8 @@
       "gameModeLabel": "Game modes",
       "collectionLabel": "Coleções",
       "seriesLabel": "Série",
+      "elementLabel": "Elemento",
+      "variantLabel": "Variante",
       "gameTypeLabel": "Tipos de jogo",
       "formatLabel": "Formatos",
       "storefrontLabel": "Loja",
@@ -2691,6 +2694,7 @@
     "columnPackType": "Tipo de pack",
     "columnFranchise": "Franquia",
     "columnSeries": "Série",
+    "columnElement": "Elemento",
     "columnStatus": "Estado",
     "statusOwned": "Na coleção",
     "statusWishlist": "Na lista de desejos",
@@ -2698,6 +2702,9 @@
     "filterPackType": "Tipo de pack",
     "filterGame": "Jogo",
     "filterSeries": "Série",
+    "filterElement": "Elemento",
+    "filterVariant": "Variante",
+    "variantStandard": "Padrão (sem variante)",
     "allPacks": "Todos os packs",
     "allOfLine": "Todos os {{line}}",
     "showAll": "Mostrar todos os {{count}}",
@@ -2724,7 +2731,22 @@
       "card": "Cartão",
       "yarn": "Lã",
       "band": "Pulseira",
-      "block": "Bloco"
+      "block": "Bloco",
+      "adventurePack": "Pack de aventura",
+      "battlePack": "Pack de batalha",
+      "skylander": "Skylander",
+      "giant": "Gigante",
+      "swapper": "Swapper",
+      "lightCore": "LightCore",
+      "trapMaster": "Trap Master",
+      "trap": "Armadilha",
+      "superCharger": "SuperCharger",
+      "vehicle": "Veículo",
+      "sensei": "Sensei",
+      "creationCrystal": "Cristal de criação",
+      "magicItem": "Item mágico",
+      "mini": "Mini",
+      "trophy": "Troféu"
     },
     "linesPage": {
       "emptyMessage": "Ainda não há linhas de Toys to Life.",
@@ -2750,6 +2772,7 @@
       "contentsLabel": "Conteúdo",
       "modelNumberLabel": "Número do modelo",
       "amiiboIdLabel": "ID do amiibo",
+      "toyIdLabel": "ID do brinquedo",
       "platformLabel": "Plataforma",
       "worksWithTitle": "Compatível com",
       "worksWithEmpty": "Nenhum jogo conhecido para este amiibo.",
@@ -2777,7 +2800,8 @@
     },
     "notices": {
       "disneyInfinity": "Disney Infinity e seus personagens são marcas registradas da Disney. Este aplicativo não é afiliado à Disney nem endossado por ela.",
-      "amiibo": "amiibo e os personagens mostrados são marcas registradas da Nintendo e de seus respectivos proprietários. Este aplicativo não é afiliado à Nintendo nem endossado por ela."
+      "amiibo": "amiibo e os personagens mostrados são marcas registradas da Nintendo e de seus respectivos proprietários. Este aplicativo não é afiliado à Nintendo nem endossado por ela.",
+      "skylanders": "Skylanders e seus personagens são marcas registradas da Activision Publishing, Inc. Este aplicativo não é afiliado à Activision nem endossado por ela."
     }
   }
 }

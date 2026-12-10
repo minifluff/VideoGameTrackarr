@@ -45,8 +45,9 @@ const ToysToLifeLinePage = () => {
         renderCard={(item, onClick) => (
           <HardwareCard
             name={item.name}
-            // amiibo show their series, which tells the many Marios apart; packs their set number.
-            subtitle={`${packTypeLabel(item.packType, t)} · ${item.series ?? item.setNumber}`}
+            // amiibo show their series, Skylanders their element, which tell the many
+            // same-named figures apart; packs their set number.
+            subtitle={`${packTypeLabel(item.packType, t)} · ${item.series ?? item.element ?? item.setNumber}`}
             imageUrl={item.imageUrl}
             owned={item.owned}
             wishlisted={item.wishlisted}

@@ -103,7 +103,7 @@ const ToysToLifePackDetails = () => {
 
   // Both chips when you own one copy and want another, as on a game's page.
   const { owned, wishlisted } = item;
-  const subline = [item.setNumber, packTypeLabel(item.packType, t), item.series ?? item.franchise, earliestYear(item.releaseDates)]
+  const subline = [item.setNumber, packTypeLabel(item.packType, t), item.series ?? item.element ?? item.franchise, earliestYear(item.releaseDates)]
     .filter(Boolean)
     .join(" · ");
 
@@ -182,6 +182,8 @@ const ToysToLifePackDetails = () => {
                   [t("toysToLife.pack.packTypeLabel"), packTypeLabel(item.packType, t)],
                   [t("toysToLife.pack.franchiseLabel"), item.franchise],
                   [t("toysToLife.pack.seriesLabel"), item.series],
+                  [t("toysToLife.pack.elementLabel"), item.element],
+                  [t("toysToLife.pack.variantLabel"), item.variant],
                   [contentsLabel(item.line, t), item.minifigures],
                   [modelNumberLabel(item.line, t), item.modelNumber],
                   [t("toysToLife.pack.platformLabel"), item.platformName],

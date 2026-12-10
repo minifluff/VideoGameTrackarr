@@ -38,6 +38,10 @@ _CONDITION_ENUM = sa.Enum(
 
 
 def upgrade() -> None:
+    # A failed earlier run can leave Alembic's batch scratch copy behind; the rebuild
+    # below would stop at "table _alembic_tmp_library_items already exists" (the same
+    # recovery upstream 2.24.5's 6cce937 added to its condition migration).
+    op.execute("DROP TABLE IF EXISTS _alembic_tmp_library_items")
     # Nullable with no backfill: NULL means not set.
     with op.batch_alter_table('library_items') as batch_op:
         batch_op.add_column(
@@ -51,6 +55,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("DROP TABLE IF EXISTS _alembic_tmp_library_items")
     with op.batch_alter_table('library_items') as batch_op:
         # The column's CHECK goes first, or the rebuilt table would still name the column.
         for check in sa.inspect(op.get_bind()).get_check_constraints('library_items'):
