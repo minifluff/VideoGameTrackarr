@@ -288,6 +288,46 @@ def test_a_custom_game_from_epic_store_sync_links_its_entry(auth_client, db_sess
     assert row["status"] == "new"
 
 
+def test_a_custom_game_from_epic_uses_the_image_the_import_pulled(auth_client, db_session):
+    # The manual create flow sends the cover the store-details endpoint reports for the
+    # entry — the box art the import cached — and the new game carries it as its cover.
+    _entry(db_session, "c", None, name="Obscure Thing", cover="https://cdn.epic.test/box.jpg")
+
+    details = auth_client.get("/api/integrations/epic/c/store-details").json()
+    response = auth_client.post(
+        "/api/games/manual",
+        json={"name": details["name"], "coverUrl": details["coverUrl"], "epicCatalogItemId": "c"},
+    )
+
+    assert response.status_code in (200, 201)
+    assert response.json()["coverUrl"] == "https://cdn.epic.test/box.jpg"
+    [row] = auth_client.get("/api/integrations/epic/entries").json()
+    assert row["gameId"] == response.json()["id"]
+    assert row["gameCoverUrl"] == "https://cdn.epic.test/box.jpg"
+
+
+def test_a_custom_game_from_epic_without_a_pulled_image_has_no_cover(auth_client, db_session):
+    _entry(db_session, "c", None, name="Obscure Thing")
+
+    response = auth_client.post("/api/games/manual", json={"name": "Obscure Thing", "epicCatalogItemId": "c"})
+
+    assert response.status_code in (200, 201)
+    assert response.json()["coverUrl"] is None
+
+
+def test_relinking_an_entry_never_changes_the_existing_games_cover(auth_client, db_session):
+    game = _game(db_session)
+    game.cover_url = "https://images.igdb.test/control.jpg"
+    db_session.commit()
+    _entry(db_session, "c", None, name="Control", cover="https://cdn.epic.test/box.jpg")
+
+    response = auth_client.post("/api/integrations/epic/c/relink", json={"gameId": game.id})
+
+    assert response.status_code == 200
+    db_session.expire_all()
+    assert db_session.get(Game, game.id).cover_url == "https://images.igdb.test/control.jpg"
+
+
 # --- cleanup when games go away ----------------------------------------------------------
 
 

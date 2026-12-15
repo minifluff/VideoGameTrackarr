@@ -87,8 +87,17 @@ const RelinkEpicEntryDialog = ({ target, onClose }: RelinkEpicEntryDialogProps) 
       </DialogTitle>
       {showCreate && target ? (
         <DialogContent>
+          {/* The new game starts with the box art the import pulled for this entry as
+              its cover — the same prefill upstream's "Add as custom game" makes from
+              the entry's store details. It's only an initial value: the form lets him
+              replace or remove it, and picking an existing game above never touches
+              that game's cover. An entry with no pulled image starts coverless, as
+              before. */}
           <ManualGameForm
-            initialValues={{ name: target.gameName ?? target.epicName }}
+            initialValues={{
+              name: target.gameName ?? target.epicName,
+              coverUrl: target.epicCoverUrl ?? undefined,
+            }}
             onCreated={handleCreated}
           />
         </DialogContent>

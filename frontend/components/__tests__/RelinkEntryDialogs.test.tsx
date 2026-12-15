@@ -49,18 +49,19 @@ vi.mock("../../hooks/useIntegrations", () => ({
 
 // The real ManualGameForm is a full page form (cover upload, media fields, IGDB
 // suggestions) — too heavy to mount for the dialog's wiring. The stub stands in for
-// it: it shows the prefilled name and hands a created game back via onCreated,
-// which is exactly the contract the dialog relies on.
+// it: it shows the prefilled name and cover and hands a created game back via
+// onCreated, which is exactly the contract the dialog relies on.
 vi.mock("../ManualGameForm", () => ({
   default: ({
     initialValues,
     onCreated,
   }: {
-    initialValues?: { name?: string };
+    initialValues?: { name?: string; coverUrl?: string };
     onCreated?: (game: GameDetail) => void;
   }) => (
     <div>
       <div>Manual form: {initialValues?.name}</div>
+      <div>Manual cover: {initialValues?.coverUrl ?? "none"}</div>
       <button
         type="button"
         onClick={() => onCreated?.({ id: 77, name: initialValues?.name ?? "" } as GameDetail)}
@@ -168,7 +169,7 @@ function steamWishlistEntry(appId: number, name: string): SteamWishlistEntry {
   };
 }
 
-function epicEntry(id: string, name: string): EpicEntry {
+function epicEntry(id: string, name: string, cover: string | null = null): EpicEntry {
   return {
     epicCatalogItemId: id,
     epicName: name,
@@ -177,7 +178,7 @@ function epicEntry(id: string, name: string): EpicEntry {
     gameName: name,
     gameSlug: null,
     gameCoverUrl: null,
-    epicCoverUrl: null,
+    epicCoverUrl: cover,
     platformName: null,
   };
 }
@@ -322,12 +323,38 @@ describe("Relink entry dialogs", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Create a new game" }));
       expect(screen.getByText("Manual form: Control")).toBeInTheDocument();
+      // No image was pulled for this entry, so the form starts without a cover.
+      expect(screen.getByText("Manual cover: none")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Create stub game" }));
 
       await waitFor(() =>
         expect(relinkEpic).toHaveBeenCalledWith({ epicCatalogItemId: "abc123", gameId: 77 })
       );
       expect(toast.success).toHaveBeenCalledWith("Linked to the new game.", expect.anything());
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it("prefills the create form with the cover image the import pulled for the entry", async () => {
+      const onClose = vi.fn();
+      renderWithTheme(
+        <RelinkEpicEntryDialog
+          target={epicEntry("abc123", "Control", "https://cdn.epic.test/control-box.jpg")}
+          onClose={onClose}
+        />
+      );
+
+      await screen.findByRole("dialog");
+      fireEvent.click(screen.getByRole("button", { name: "Create a new game" }));
+
+      expect(screen.getByText("Manual form: Control")).toBeInTheDocument();
+      expect(
+        screen.getByText("Manual cover: https://cdn.epic.test/control-box.jpg")
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Create stub game" }));
+
+      await waitFor(() =>
+        expect(relinkEpic).toHaveBeenCalledWith({ epicCatalogItemId: "abc123", gameId: 77 })
+      );
       expect(onClose).toHaveBeenCalled();
     });
   });
