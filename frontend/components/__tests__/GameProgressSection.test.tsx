@@ -15,6 +15,9 @@ vi.mock("../../hooks/useProgress", () => ({
   useUpdateGameProgress: () => ({ mutateAsync: vi.fn() }),
   useDeleteGameProgress: () => ({ mutateAsync: vi.fn() }),
 }));
+vi.mock("../../hooks/useIntegrations", () => ({
+  useIntegrationsStatus: () => ({ data: undefined }),
+}));
 
 const mockedProgressList = vi.mocked(useGameProgressList);
 

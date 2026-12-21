@@ -7,7 +7,7 @@ from app.models.mixins import TimestampMixin
 
 class GogLibraryEntry(TimestampMixin, Base):
     """One row per GOG product id the user owns, cached from embed.gog.com's
-    getFilteredProducts. Doubles as the GOG product id -> IGDB game match cache
+    getFilteredProducts (games) and user/data/games (DLC). Doubles as the GOG product id -> IGDB game match cache
     (game_id null = not yet matched, or confirmed no IGDB external_games mapping
     exists) and the review-queue bookkeeping for a matched game not yet added to
     the library (see app/services/gog_service.py). Mirrors SteamLibraryEntry,

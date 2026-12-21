@@ -13,11 +13,22 @@ from app.repositories import gog_repository
 from app.services import gog_jobs
 from app.services.gog_client import (
     GOG_AUTH_BASE,
+    GogAuthError,
     GogClient,
     GogNotConfiguredError,
     GogOwnedGame,
 )
 from app.services.igdb_client import EXTERNAL_SOURCE_GOG, IGDBClient
+
+
+@pytest.fixture(autouse=True)
+def _no_owned_dlc_by_default(monkeypatch):
+    """No DLC unless a test stubs its own lookup — the real one would call GOG."""
+
+    async def fake_get_owned_dlc(self, known_ids):
+        return []
+
+    monkeypatch.setattr(GogClient, "get_owned_dlc", fake_get_owned_dlc)
 
 
 def _configure_gog(test_user, db_session):
@@ -68,11 +79,79 @@ def test_run_caches_the_match_for_an_untracked_game(db_session, test_user, monke
         "succeeded": 1,
         "failed": 0,
         "failures": [],
+        "dlc": {"total": 0},
         "wishlist": {"total": 0, "succeeded": 0, "failed": 0, "failures": []},
     }
     entry = gog_repository.get_entry(db_session, 1207658695)
     assert entry.game_id == game_id  # matched and cached, ready for the GOG Sync page
     assert entry.gog_name == "The Witcher 3"
+
+
+def test_run_caches_and_matches_owned_dlc_after_the_games(db_session, test_user, monkeypatch):
+    _seed_game(db_session, igdb_id=10, name="Cyberpunk 2077")
+    dlc_game_id = _seed_game(db_session, igdb_id=11, name="Phantom Liberty").id
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return [GogOwnedGame(product_id=1, name="Cyberpunk 2077")]
+
+    async def fake_get_owned_dlc(self, known_ids):
+        assert known_ids == {1}  # only the library's own ids are already known
+        return [GogOwnedGame(product_id=2, name="Cyberpunk 2077: Phantom Liberty")]
+
+    async def fake_get_wishlist_ids(self):
+        return []
+
+    calls: list[list[int]] = []
+
+    async def fake_get_igdb_ids(self, source, uids):
+        assert source == EXTERNAL_SOURCE_GOG
+        calls.append(list(uids))
+        return {1: 10, 2: 11}
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_owned_dlc", fake_get_owned_dlc)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+
+    result = gog_jobs.run(lambda: db_session)
+
+    assert calls == [[1, 2]]  # the DLC is matched in the same pass, after its base game
+    assert result["total"] == 2
+    assert result["dlc"] == {"total": 1}
+    assert gog_repository.get_entry(db_session, 2).game_id == dlc_game_id
+
+
+def test_a_dlc_failure_keeps_the_games_and_the_wishlist(db_session, test_user, monkeypatch):
+    _configure_gog(test_user, db_session)
+
+    async def fake_get_owned_library(self):
+        return [GogOwnedGame(product_id=1, name="Owned Game")]
+
+    async def broken_get_owned_dlc(self, known_ids):
+        raise GogAuthError("DLC unavailable")
+
+    async def fake_get_wishlist_ids(self):
+        return [9]
+
+    async def fake_get_product_titles(self, ids):
+        return {9: "Wishlist Game"}
+
+    async def fake_get_igdb_ids(self, source, uids):
+        return {}
+
+    monkeypatch.setattr(GogClient, "get_owned_library", fake_get_owned_library)
+    monkeypatch.setattr(GogClient, "get_owned_dlc", broken_get_owned_dlc)
+    monkeypatch.setattr(GogClient, "get_wishlist_ids", fake_get_wishlist_ids)
+    monkeypatch.setattr(GogClient, "get_product_titles", fake_get_product_titles)
+    monkeypatch.setattr(IGDBClient, "get_igdb_ids_for_external", fake_get_igdb_ids)
+
+    result = gog_jobs.run(lambda: db_session)
+
+    assert result["total"] == 1
+    assert result["dlc"] == {"total": 0, "error": "DLC unavailable"}
+    assert result["wishlist"]["total"] == 1
+    assert db_session.query(GogLibraryEntry).count() == 1
 
 
 def test_run_phase2_rollback_in_one_match_does_not_wipe_another_match(db_session, test_user, monkeypatch):
@@ -121,6 +200,7 @@ def test_run_phase2_rollback_in_one_match_does_not_wipe_another_match(db_session
         "succeeded": 1,
         "failed": 1,
         "failures": [{"gameId": 222, "gameName": "Bad Game", "error": "IGDB import failed"}],
+        "dlc": {"total": 0},
         "wishlist": {"total": 0, "succeeded": 0, "failed": 0, "failures": []},
     }
     db_session.expire_all()

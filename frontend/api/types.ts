@@ -190,6 +190,8 @@ export interface PlaySession {
   startedAt: string;
   endedAt: string | null;
   durationMinutes: number | null;
+  // Whether its minutes are part of the platform's playtime in Progress.
+  addToPlaytime: boolean;
   notes: string | null;
 }
 
@@ -198,6 +200,7 @@ export interface PlaySessionInput {
   startedAt: string;
   endedAt?: string | null;
   durationMinutes?: number | null;
+  addToPlaytime?: boolean;
   notes?: string | null;
 }
 

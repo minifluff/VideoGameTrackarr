@@ -9,7 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.main import UploadsStaticFiles
 from app.models.catalog import Game, GameCategory, Platform
-from app.models.gog import GogDownload, GogLibraryEntry, GogWishlistEntry
+from app.models.gog import GogDownload, GogDownloadStatus, GogLibraryEntry, GogWishlistEntry
 from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.services import gog_download_service
 from app.services.gog_client import GOG_API_BASE, GOG_AUTH_BASE, GOG_EMBED_BASE, GOG_USERS_BASE
@@ -320,6 +320,71 @@ def test_get_installers_lists_groups_with_download_states(auth_client, db_sessio
     assert file["downloadedBytes"] == 0
     assert file["downloadError"] is None
     assert file["filename"] is None
+
+
+@respx.mock
+def test_a_dlc_installer_downloaded_from_the_base_game_shows_on_the_dlc_too(
+    auth_client, db_session, test_user, tmp_path, monkeypatch
+):
+    """Downloads are looked up by GOG product, not by the game they were queued from:
+    a DLC installer queued on the base game shows its state on the DLC's page too."""
+    monkeypatch.setattr(gog_download_service, "UPLOADS_DIR", tmp_path / "uploads")
+    game = _seed_matched_entry(db_session)
+    platform = _seed_gog_platform(db_session)
+    _seed_gog_library_item(db_session, game, platform)
+    dlc = Game(
+        igdb_id=245831,
+        name="The Witcher 3: Hearts of Stone",
+        slug="the-witcher-3-hearts-of-stone",
+        category=GameCategory.EXPANSION,
+        parent_game_id=game.id,
+    )
+    db_session.add(dlc)
+    db_session.commit()
+    dlc_product_id = 1640424747
+    db_session.add(
+        GogLibraryEntry(gog_product_id=dlc_product_id, gog_name="Hearts of Stone", game_id=dlc.id)
+    )
+    db_session.commit()
+    _seed_gog_library_item(db_session, dlc, platform)
+    _configure_gog(test_user, db_session)
+
+    content = b"fake-dlc-installer"
+    folder = tmp_path / "uploads" / "gog-installers" / str(dlc_product_id)
+    folder.mkdir(parents=True)
+    (folder / "setup_hearts_of_stone.exe").write_bytes(content)
+    db_session.add(
+        GogDownload(
+            game_id=game.id,  # queued from the base game, for the DLC's product
+            gog_product_id=dlc_product_id,
+            installer_id="installer_windows_en",
+            file_id="en1installer0",
+            filename="setup_hearts_of_stone.exe",
+            total_size=len(content),
+            downloaded_bytes=len(content),
+            status=GogDownloadStatus.COMPLETED,
+        )
+    )
+    db_session.commit()
+
+    dlc_payload = copy.deepcopy(PRODUCT_PAYLOAD)
+    dlc_payload["id"] = dlc_product_id
+    dlc_payload["title"] = "The Witcher 3: Hearts of Stone"
+    respx.get(f"{GOG_AUTH_BASE}/token").mock(return_value=httpx.Response(200, json=TOKEN_PAYLOAD))
+    respx.get(f"{GOG_EMBED_BASE}/account/getFilteredProducts").mock(
+        return_value=httpx.Response(200, json={"totalPages": 1, "products": []})
+    )
+    respx.get(f"{GOG_API_BASE}/products/{dlc_product_id}").mock(
+        return_value=httpx.Response(200, json=dlc_payload)
+    )
+
+    body = auth_client.get(f"/api/integrations/gog/games/{dlc.id}/installers").json()
+
+    [group] = body["groups"]
+    assert group["productId"] == dlc_product_id
+    [file] = group["installers"][0]["files"]
+    assert file["downloadState"] == "completed"
+    assert file["filename"] == "setup_hearts_of_stone.exe"
 
 
 @respx.mock

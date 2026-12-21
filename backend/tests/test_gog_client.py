@@ -106,6 +106,56 @@ async def test_get_owned_library_reuses_a_valid_access_token():
     assert [g.product_id for g in games] == [1207658695]
 
 
+def _seeded_client() -> GogClient:
+    # A client whose access token is already valid, so authed calls go straight through.
+    return GogClient(refresh_token="refresh-1", access_token="access-1", access_token_expires_at=4_000_000_000)
+
+
+@respx.mock
+async def test_owned_dlc_keeps_only_products_gog_types_as_dlc():
+    owned_route = respx.get(f"{GOG_EMBED_BASE}/user/data/games").mock(
+        return_value=httpx.Response(200, json={"owned": [1, 2, 3, 4, 5]})
+    )
+    products_route = respx.get(f"{GOG_API_BASE}/products").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": 2, "title": "Phantom Liberty", "game_type": "dlc"},
+                {"id": 3, "title": "Ultimate Edition", "game_type": "pack"},
+                {"id": 4, "title": "Some Game", "game_type": "game"},
+            ],
+        )
+    )
+
+    dlc = await _seeded_client().get_owned_dlc({1})
+
+    assert [(item.product_id, item.name) for item in dlc] == [(2, "Phantom Liberty")]
+    assert owned_route.calls.last.request.headers["Authorization"] == "Bearer access-1"
+    assert products_route.calls.last.request.url.params["ids"] == "2,3,4,5"
+
+
+@respx.mock
+async def test_owned_dlc_lookups_stay_within_gogs_id_limit():
+    respx.get(f"{GOG_EMBED_BASE}/user/data/games").mock(
+        return_value=httpx.Response(200, json={"owned": list(range(1, 62))})
+    )
+    products_route = respx.get(f"{GOG_API_BASE}/products").mock(return_value=httpx.Response(200, json=[]))
+
+    assert await _seeded_client().get_owned_dlc(set()) == []
+
+    assert [len(call.request.url.params["ids"].split(",")) for call in products_route.calls] == [50, 11]
+
+
+@respx.mock
+async def test_owned_dlc_looks_nothing_up_when_every_id_is_known():
+    respx.get(f"{GOG_EMBED_BASE}/user/data/games").mock(return_value=httpx.Response(200, json={"owned": [1]}))
+    products_route = respx.get(f"{GOG_API_BASE}/products")
+
+    assert await _seeded_client().get_owned_dlc({1}) == []
+
+    assert products_route.call_count == 0
+
+
 async def test_authenticated_calls_without_a_token_raise_not_configured():
     client = GogClient(refresh_token=None)
 

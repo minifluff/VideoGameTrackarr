@@ -393,8 +393,10 @@ async def get_installers(db: Session, user: User, game_id: int) -> dict[str, Any
         async with locked_client(db, user) as client:
             groups = await client.get_product_downloads(product_id)
         downloads = {
-            download.file_id: download
-            for download in gog_download_service.list_downloads_for_game(db, game_id)
+            (download.gog_product_id, download.file_id): download
+            for download in gog_download_service.list_downloads_for_products(
+                db, [group.product_id for group in groups]
+            )
         }
         return {
             "game_id": game_id,
@@ -586,7 +588,7 @@ def _require_imported_product_id(db: Session, game_id: int) -> int:
     return entry.gog_product_id
 
 
-def _group_dict(group: GogInstallerGroup, downloads: dict[str, GogDownload]) -> dict[str, Any]:
+def _group_dict(group: GogInstallerGroup, downloads: dict[tuple[int | None, str], GogDownload]) -> dict[str, Any]:
     return {
         "product_id": group.product_id,
         "title": group.title,
@@ -601,7 +603,7 @@ def _group_dict(group: GogInstallerGroup, downloads: dict[str, GogDownload]) -> 
                     {
                         "id": f.id,
                         "size": f.size,
-                        **_download_state(downloads.get(f.id)),
+                        **_download_state(downloads.get((group.product_id, f.id))),
                     }
                     for f in installer.files
                 ],

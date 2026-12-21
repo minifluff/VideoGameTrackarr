@@ -80,6 +80,12 @@ def list_downloads_for_game(db: Session, game_id: int) -> list[GogDownload]:
     return list(db.scalars(select(GogDownload).where(GogDownload.game_id == game_id)))
 
 
+def list_downloads_for_products(db: Session, product_ids: list[int]) -> list[GogDownload]:
+    """Downloads of these GOG products, whichever game they were queued from: a DLC's
+    installer is offered both on the DLC and on its base game, and is stored once."""
+    return list(db.scalars(select(GogDownload).where(GogDownload.gog_product_id.in_(product_ids))))
+
+
 def get_upload_download(db: Session, game_id: int, filename: str) -> GogDownload | None:
     """The uploaded-installer row for this game + filename, if one exists — uploads
     have no GOG product id, so they are keyed on the game and the sanitized

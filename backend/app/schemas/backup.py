@@ -9,7 +9,9 @@ from app.schemas.base import CamelModel
 # 3 added a custom game's screenshots, artwork and videos (see BackupGame); older files
 # still restore — the new parts default to empty. Guides & Cheats rows ride in the same
 # file (they default to empty in older files); their files only travel in a full-backup
-# .zip under files/guides/.
+# .zip under files/guides/. A play session's counted_minutes and played_on (the minutes it
+# added to its platform's playtime, and the day it was played) ride along without a version
+# bump, same treatment: older files' sessions restore with both unset, i.e. not counted.
 BACKUP_FORMAT_VERSION = 3
 
 
@@ -137,6 +139,8 @@ class BackupPlaySession(_BackupRow):
     started_at: str
     ended_at: str | None = None
     duration_minutes: int | None = None
+    counted_minutes: int | None = None
+    played_on: str | None = None
     notes: str | None = None
 
 

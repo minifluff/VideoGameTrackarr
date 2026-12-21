@@ -79,6 +79,19 @@ async def _import(
         async with gog_service.locked_client(db, user) as gog_client:
             owned_games = await gog_client.get_owned_library()
 
+            # DLC comes from other endpoints, so a problem there must not cost the user
+            # the games (ported from upstream 2.24.6). It is fetched here, inside the
+            # locked block, so the token save on the block's exit still lands straight
+            # after the last GOG call that could rotate it. Games go first, so a DLC's
+            # base game is already imported when the DLC is matched below.
+            dlc_result: dict[str, Any] = {"total": 0}
+            try:
+                owned_dlc = await gog_client.get_owned_dlc({game.product_id for game in owned_games})
+                owned_games = [*owned_games, *owned_dlc]
+                dlc_result["total"] = len(owned_dlc)
+            except Exception as exc:  # noqa: BLE001 - see comment above
+                dlc_result["error"] = str(exc)
+
         succeeded = 0
         failures: list[dict[str, Any]] = []
         owned_product_ids: set[int] = set()
@@ -123,6 +136,7 @@ async def _import(
             "succeeded": succeeded,
             "failed": len(failures),
             "failures": failures,
+            "dlc": dlc_result,
         }
 
         # A separate try/except around the whole phase — a wishlist-side problem (e.g. a
