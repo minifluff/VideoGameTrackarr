@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.models.catalog import Game, Platform, Region
-from app.models.library import LibraryItem, LibraryStatus
+from app.models.library import LibraryItem, LibraryStatus, MediaFormat
 from app.repositories import game_repository, library_item_repository
 from app.schemas.whereabouts import drop_null_whereabouts
 from app.services import itad_service, nintendo_service, platprices_service, rom_service
@@ -113,6 +113,39 @@ def add_library_item(db: Session, game_id: int, **fields: Any) -> LibraryItem:
     db.commit()
     db.refresh(item)
     return item
+
+
+def own_store_copy(db: Session, game_id: int, platform_id: int, storefront: str) -> LibraryItem:
+    """A game a store sync (Steam, GOG) found bought. Its wishlist copy for the same
+    platform and store becomes the owned one, keeping its price, notes and other
+    details, so buying a wishlisted game doesn't lose what was recorded on the
+    wishlist copy or leave the game listed twice; without a matching wishlist copy,
+    a fresh owned copy is added, stamped acquired today. A wishlist copy with no
+    platform set counts as a match too, and gets this platform. Wishlist copies for
+    other platforms or stores are not touched."""
+    wished = [
+        item
+        for item in library_item_repository.list_library_items(db, game_id, status=LibraryStatus.WISHLIST)
+        if item.format == MediaFormat.DIGITAL
+        and item.digital_storefront == storefront
+        and item.platform_id in (platform_id, None)
+    ]
+    if wished:
+        # An exact platform match wins over a platform-less copy; among equals the
+        # first listed (earliest created) converts and the rest stay wishlisted.
+        # The flip goes through update_library_item, so a blank acquired date is
+        # stamped today and a recorded one is kept, exactly like a manual flip.
+        item = min(wished, key=lambda copy: copy.platform_id is None)
+        return update_library_item(db, item.id, status=LibraryStatus.OWNED, platform_id=platform_id)
+    return add_library_item(
+        db,
+        game_id,
+        platform_id=platform_id,
+        status=LibraryStatus.OWNED,
+        format=MediaFormat.DIGITAL,
+        digital_storefront=storefront,
+        acquired_at=date.today(),
+    )
 
 
 def _update_library_item(db: Session, item_id: int, **fields: Any) -> tuple[LibraryItem, list[str]]:

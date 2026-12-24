@@ -3,7 +3,6 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import date
 from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import parse_qs, urlparse
@@ -170,30 +169,21 @@ def _sync_one(db: Session, entry: GogLibraryEntry) -> None:
         # New copies land on the platform picked for GOG Sync (or the gog-galaxy
         # platform when none is picked) — the user can repoint its platform
         # afterward like any other library item, and _find_gog_library_item above
-        # will keep recognizing it as "the GOG copy" wherever they move it.
+        # will keep recognizing it as "the GOG copy" wherever they move it. A
+        # wishlist copy for this platform and store becomes the owned copy
+        # instead of a fresh one being added next to it (see own_store_copy).
         gog_platform = integrations_service.resolve_sync_platform(db, "gog")
-        library_service.add_library_item(
-            db,
-            entry.game_id,
-            platform_id=gog_platform.id,
-            status=LibraryStatus.OWNED,
-            format=MediaFormat.DIGITAL,
-            digital_storefront="GOG",
-            acquired_at=date.today(),
-        )
+        library_service.own_store_copy(db, entry.game_id, gog_platform.id, "GOG")
 
     # The game may have been wishlisted (and even wishlist-synced) before it was bought —
-    # now that it's owned, the wishlist library item and any stale wishlist GOG entry
-    # for this product go away so the game doesn't live in both lists. The fresh owned
-    # copy above carries acquired_at=today; the wishlist copy is deleted rather than
-    # flipped, the same as Steam Sync does.
-    for wishlist_item in library_item_repository.list_library_items(
-        db, entry.game_id, status=LibraryStatus.WISHLIST
-    ):
-        library_service.delete_library_item(db, wishlist_item.id)
+    # own_store_copy above already turned the wishlist copy for this platform and store
+    # into the owned one when it created the copy (wishlist copies for other platforms
+    # or stores are left alone), but the stale wishlist GOG entry for this product still
+    # goes away so the game doesn't show as wished on the sync page.
     stale_wishlist_entry = gog_wishlist_repository.get_entry(db, entry.gog_product_id)
     if stale_wishlist_entry is not None:
         db.delete(stale_wishlist_entry)
+        db.commit()
 
     # Syncing a parent also syncs any of its DLC/expansion/pack children that are themselves
     # owned on GOG — one level only (Game.addons is already scoped to hierarchical

@@ -1,6 +1,5 @@
 import enum
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -156,29 +155,20 @@ def _sync_one(db: Session, entry: SteamLibraryEntry) -> None:
         # comes from the picker.
         steam_platform = integrations_service.resolve_sync_platform(db, "steam")
         if steam_item is None:
-            library_service.add_library_item(
-                db,
-                entry.game_id,
-                platform_id=steam_platform.id,
-                status=LibraryStatus.OWNED,
-                format=MediaFormat.DIGITAL,
-                digital_storefront="Steam",
-                acquired_at=date.today(),
-            )
+            library_service.own_store_copy(db, entry.game_id, steam_platform.id, "Steam")
         sync_platform_id = steam_platform.id
     else:
         sync_platform_id = steam_item.platform_id
 
     # The game may have been wishlisted (and even wishlist-synced) before it was bought —
-    # now that it's owned, the wishlist library item and any stale wishlist Steam entry
-    # for this app go away so the game doesn't live in both lists.
-    for wishlist_item in library_item_repository.list_library_items(
-        db, entry.game_id, status=LibraryStatus.WISHLIST
-    ):
-        library_service.delete_library_item(db, wishlist_item.id)
+    # own_store_copy above already turned the wishlist copy for this platform and store
+    # into the owned one when it created the copy (wishlist copies for other platforms
+    # or stores are left alone), but the stale wishlist Steam entry for this app still
+    # goes away so the game doesn't show as wished on the sync page.
     stale_wishlist_entry = steam_wishlist_repository.get_entry(db, entry.steam_app_id)
     if stale_wishlist_entry is not None:
         db.delete(stale_wishlist_entry)
+        db.commit()
 
     # A straight set to Steam's numbers, not a merge — Sync is now an explicit, confirmed
     # action (the confirmation popup shows the current-vs-new delta before this ever runs),

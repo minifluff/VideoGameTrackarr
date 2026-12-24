@@ -702,34 +702,77 @@ def test_sync_gog_wishlist_entry_also_syncs_its_dlc(auth_client, db_session):
     )
 
 
-def test_syncing_an_owned_entry_removes_its_wishlist_copy(auth_client, db_session):
+def test_syncing_an_owned_entry_converts_its_wishlist_copy(auth_client, db_session):
     # Flip-to-owned: the game was wishlisted (and wishlist-synced), then bought.
-    # Syncing the owned entry deletes the wishlist library item and the stale
-    # wishlist entry, so the game doesn't live in both lists.
+    # Syncing the owned entry turns the wishlist copy for the GOG platform into
+    # the owned one — same row, details kept, a recorded acquired date kept —
+    # and removes the stale wishlist entry, so the game doesn't live in both
+    # lists and nothing recorded on the wishlist copy is lost.
     game = _seed_matched_entry(db_session)
     platform = _seed_gog_platform(db_session)
-    _seed_gog_wishlist_item(db_session, game, platform)
+    wishlist_item = LibraryItem(
+        game_id=game.id,
+        platform_id=platform.id,
+        status=LibraryStatus.WISHLIST,
+        format=MediaFormat.DIGITAL,
+        digital_storefront="GOG",
+        price=29.99,
+        notes="Complete Edition only",
+        acquired_at=date(2025, 3, 4),
+    )
+    db_session.add(wishlist_item)
     db_session.add(GogWishlistEntry(gog_product_id=PRODUCT_ID, gog_name="The Witcher 3", game_id=game.id))
     db_session.commit()
+    wishlist_item_id = wishlist_item.id
 
     response = auth_client.post("/api/integrations/gog/sync", json={"gogProductIds": [PRODUCT_ID]})
 
     assert response.status_code == 200
     assert response.json() == {"synced": 1, "failed": 0, "failures": []}
-    assert (
-        db_session.query(LibraryItem)
-        .filter_by(game_id=game.id, status=LibraryStatus.WISHLIST)
-        .count()
-        == 0
-    )
-    assert (
-        db_session.query(LibraryItem)
-        .filter_by(game_id=game.id, status=LibraryStatus.OWNED)
-        .one()
-        .acquired_at
-        == date.today()
-    )
+    items = db_session.query(LibraryItem).filter_by(game_id=game.id).all()
+    assert len(items) == 1
+    [item] = items
+    assert item.id == wishlist_item_id
+    assert item.status == LibraryStatus.OWNED
+    assert item.price == 29.99
+    assert item.notes == "Complete Edition only"
+    assert item.acquired_at == date(2025, 3, 4)
     assert db_session.query(GogWishlistEntry).filter_by(gog_product_id=PRODUCT_ID).count() == 0
+
+
+def test_syncing_an_owned_gog_entry_leaves_a_wishlist_copy_on_another_platform(auth_client, db_session):
+    # A wishlist copy for the same game on a DIFFERENT platform is not the copy
+    # GOG bought — it stays wishlisted, and GOG Sync adds its own fresh owned
+    # copy on the GOG platform, stamped acquired today.
+    game = _seed_matched_entry(db_session)
+    gog_platform = _seed_gog_platform(db_session)
+    other_platform = Platform(name="PlayStation 5", slug="ps5")
+    db_session.add(other_platform)
+    db_session.commit()
+    wishlist_item = LibraryItem(
+        game_id=game.id,
+        platform_id=other_platform.id,
+        status=LibraryStatus.WISHLIST,
+        format=MediaFormat.DIGITAL,
+        digital_storefront="GOG",
+        notes="For the PS5 wishlist",
+    )
+    db_session.add(wishlist_item)
+    db_session.commit()
+    wishlist_item_id = wishlist_item.id
+
+    response = auth_client.post("/api/integrations/gog/sync", json={"gogProductIds": [PRODUCT_ID]})
+
+    assert response.status_code == 200
+    items = db_session.query(LibraryItem).filter_by(game_id=game.id).all()
+    assert len(items) == 2
+    survivor = db_session.get(LibraryItem, wishlist_item_id)
+    assert survivor.status == LibraryStatus.WISHLIST
+    assert survivor.platform_id == other_platform.id
+    owned = next(item for item in items if item.status == LibraryStatus.OWNED)
+    assert owned.platform_id == gog_platform.id
+    assert owned.digital_storefront == "GOG"
+    assert owned.acquired_at == date.today()
 
 
 def test_ignore_and_unignore_gog_wishlist_entry(auth_client, db_session):

@@ -333,6 +333,79 @@ def test_sync_steam_entries_adds_a_steam_entry_even_when_already_owned_digitally
     assert steam_item.platform_id == steam_platform.id
 
 
+def test_sync_steam_entries_converts_the_matching_wishlist_copy(auth_client, db_session):
+    # Flip-to-owned: the game was wishlisted (and wishlist-synced) on the Steam
+    # platform, then bought. Syncing the owned entry turns that wishlist copy
+    # into the owned one — same row, details kept, blank acquired date stamped
+    # today — instead of deleting it and adding a fresh copy next to it, and
+    # the stale wishlist entry goes away.
+    game = _seed_matched_entry(db_session)
+    steam_platform = Platform(name="Steam", slug="steam")
+    db_session.add(steam_platform)
+    db_session.commit()
+    wishlist_item = LibraryItem(
+        game_id=game.id,
+        platform_id=steam_platform.id,
+        status=LibraryStatus.WISHLIST,
+        format=MediaFormat.DIGITAL,
+        digital_storefront="Steam",
+        price=19.99,
+        notes="Wait for the winter sale",
+    )
+    db_session.add(wishlist_item)
+    db_session.add(SteamWishlistEntry(steam_app_id=220, steam_name="Half-Life 2", game_id=game.id))
+    db_session.commit()
+    wishlist_item_id = wishlist_item.id
+
+    response = auth_client.post("/api/integrations/steam/sync", json={"steamAppIds": [220]})
+
+    assert response.status_code == 200
+    assert response.json() == {"synced": 1, "failed": 0, "failures": []}
+    items = db_session.query(LibraryItem).filter(LibraryItem.game_id == game.id).all()
+    assert len(items) == 1
+    [item] = items
+    assert item.id == wishlist_item_id
+    assert item.status == LibraryStatus.OWNED
+    assert item.price == 19.99
+    assert item.notes == "Wait for the winter sale"
+    assert item.acquired_at == date.today()
+    assert db_session.query(SteamWishlistEntry).filter_by(steam_app_id=220).count() == 0
+
+
+def test_sync_steam_entries_leaves_a_wishlist_copy_on_another_platform(
+    auth_client, db_session, seed_pc_platform
+):
+    # A wishlist copy for the same game on a DIFFERENT platform is not the copy
+    # Steam bought — it stays wishlisted, and Steam Sync adds its own fresh
+    # owned copy on the Steam platform.
+    game = _seed_matched_entry(db_session)
+    wishlist_item = LibraryItem(
+        game_id=game.id,
+        platform_id=seed_pc_platform.id,
+        status=LibraryStatus.WISHLIST,
+        format=MediaFormat.DIGITAL,
+        digital_storefront="Steam",
+        notes="For the PC wishlist",
+    )
+    db_session.add(wishlist_item)
+    db_session.commit()
+    wishlist_item_id = wishlist_item.id
+
+    response = auth_client.post("/api/integrations/steam/sync", json={"steamAppIds": [220]})
+
+    assert response.status_code == 200
+    items = db_session.query(LibraryItem).filter(LibraryItem.game_id == game.id).all()
+    assert len(items) == 2
+    survivor = db_session.get(LibraryItem, wishlist_item_id)
+    assert survivor.status == LibraryStatus.WISHLIST
+    assert survivor.platform_id == seed_pc_platform.id
+    steam_platform = db_session.query(Platform).filter(Platform.name == "Steam").one()
+    owned = next(item for item in items if item.status == LibraryStatus.OWNED)
+    assert owned.platform_id == steam_platform.id
+    assert owned.digital_storefront == "Steam"
+    assert owned.acquired_at == date.today()
+
+
 def test_sync_steam_entries_follows_a_steam_entry_repointed_to_another_platform(auth_client, db_session):
     # A user can repoint the auto-created Steam entry's platform (e.g. PC -> Mac, since
     # Steam itself runs on Windows/Mac/Linux) — a later sync must keep updating that same
